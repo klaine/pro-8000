@@ -2001,11 +2001,21 @@ static int free_shown_pot = -1, free_shown_raw;
 static uint32_t free_shown_until; // the display_until it set: another display since means another value shows
 
 // VALUE fine-adjusts the knob whose value is on the display (#39): while that value is what shows (nothing drawn since,
-// display_until not past), a quadrature cycle of VALUE moves it a step of synth_nudge_pot()'s grid, shown with its
-// tenth, and the knob waits to be turned. Not in a menu, a save, compare or step recording; Shift + VALUE keeps its job.
+// display_until not past, or for good with Stay, #75), a quadrature cycle of VALUE moves it a step of synth_nudge_pot()'s
+// grid, shown with its tenth, and the knob waits to be turned. Not in a menu, a save, compare or step recording; held
+// Shift + VALUE keeps its job (ten patches), a latched Shift doesn't take VALUE from the value (#77).
 static int nudge_pot = -1, nudge_steps;
 static int nudge_param, nudge_layer; // what that value was: Shift let go, another LFO or layer since ends it too
 static uint32_t nudge_serial; // display_serial() after the knob's value was drawn
+
+// The knob's value is still on the display and still the parameter that knob edits now (a filter ADSR knob is Env 3's
+// with Shift on): VALUE adjusts it, and latching Shift leaves it showing
+static int value_adjustable(void)
+{
+    return nudge_pot >= 0 && display_serial() == nudge_serial
+        && ((display_until && (int32_t)(ms_ticks - display_until) < 0) || store_midi_out(STORE_DISPLAY_HOLD) == 1)
+        && synth_pot_param(nudge_pot) == nudge_param && synth_edit_layer() == nudge_layer;
+}
 
 // A plain 0-99 value: a whole number ("  53"), or with its tenth (" 53.4") as VALUE adjusts it
 static void format_0_99(float knob, char *text, int tenths)
@@ -2238,17 +2248,21 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         return;
     }
     if (kind == CONTROL_BUTTON && index == BUTTON_SYNC_SOURCE) {
+        int latch = value && ms_ticks - shift_tap_at < 400; // two quick presses: latch
         if (value) {
             shift_held = 1;
-            if (ms_ticks - shift_tap_at < 400) { // two quick presses: latch
+            if (latch)
                 shift_latched = !shift_latched;
-                display_text(shift_latched ? "SHFt" : "oFF");
-                display_until = ms_ticks + 800;
-            }
             shift_tap_at = ms_ticks;
         } else
             shift_held = 0;
         shift_set(shift_active());
+        // a knob's value VALUE can still adjust stays on the display (#77); after shift_set(), which decides what the
+        // knob edits now
+        if (latch && !(shift_latched && value_adjustable())) {
+            display_text(shift_latched ? "SHFt" : "oFF");
+            display_until = ms_ticks + 800;
+        }
         return;
     }
     if (kind == CONTROL_BUTTON && index == BUTTON_REC && !value) {
@@ -2398,9 +2412,7 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         }
         return;
     }
-    if (kind == CONTROL_ENCODER && nudge_pot >= 0 && display_serial() == nudge_serial && display_until
-        && (int32_t)(ms_ticks - display_until) < 0 && synth_pot_param(nudge_pot) == nudge_param
-        && synth_edit_layer() == nudge_layer && !menu_open && !saving && !recording && !comparing && !shift_active()) {
+    if (kind == CONTROL_ENCODER && value_adjustable() && !menu_open && !saving && !recording && !comparing && !shift_held) {
         nudge_steps += (int)value;
         int steps = nudge_steps / 4; // a quadrature cycle a step
         nudge_steps -= steps * 4;

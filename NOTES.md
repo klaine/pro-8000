@@ -3079,3 +3079,17 @@ Against 0.9.5: the engine 323 / 331 / 383 → 353 / 357 / 414, the refresh 660 /
 1044 / 1254 / 2710 → 1206 / 1420 / 2898 (+7-16 %). That's 0.10.0 (MIDI out, chords, the CC map, NRPN) and 0.10.5
 together: 0.10.0 was only timed without notes, on P80 (pass 1141). The VCAs are written every 0.72 ms with eight voices.
 
+
+## VALUE with Stay and a latched Shift (#75, #77; 2026-12-03, simulated only)
+
+planist79's PRs #81 and #82 fixed these separately; reviewed, then done here in one change (they conflicted on the same
+`if`, and #82 kept a value VALUE couldn't adjust).
+- **#75:** with display hold on `StAY`, VALUE fine-adjusted a knob's value only in its first 1.5 s, as MANUAL said: the
+  main loop clears `display_until` when an edit stays for good, and the nudge needed it running. Now VALUE adjusts the
+  value for as long as it shows, and steps the patches again once something else shows. MANUAL's key 9 text changed.
+- **#77:** a latched Shift took VALUE for the ten-patch step even while a value showed. Now only a held Shift does; latched,
+  VALUE adjusts the value, which covers Env 3 / 4 from the filter ADSR knobs. Latching while a value shows leaves it on the
+  display (no `SHFt`), but only if the knob still edits that parameter with Shift on: a filter ADSR knob's value goes,
+  since latched that knob is Env 3's.
+- `value_adjustable()` in `main.c` is the one test for both, the nudge and the latch. The latch asks it after
+  `shift_set()`, since `synth_pot_param()` follows the engine's Shift. Tests in `ValueNudge` (six; four fail on 0.10.5).
