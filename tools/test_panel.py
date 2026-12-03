@@ -2193,6 +2193,81 @@ class ValueNudge(PanelTest):
         self.s.let_go("SHIFT")
         self.assertEqual(self.s.params_raw()["resonance"], before)
 
+    def on_p3(self):
+        self.s.press("REC", "3", "REC")
+        self.s.ms(1100)
+
+    def test_with_stay_value_adjusts_the_value_for_as_long_as_it_shows(self):
+        """#75: not only in the first 1.5 s; held Shift + VALUE still steps ten patches"""
+        self.on_p3()
+        self.s.setting("display-hold", 1)  # Stay
+        self.touch("RESONANCE", 0.3)
+        self.s.turn(1)
+        self.assertShows("  0.1")
+        for shown in ("  0.2", "  0.3"):
+            self.s.ms(10000)
+            self.s.turn(1)
+            self.assertShows(shown, "VALUE still adjusts the value: it's still on the display")
+        self.assertEqual(self.tenths("resonance"), 3)
+        self.assertEqual(self.s.settings()["patch"], 2, "still P3")
+        self.s.hold("SHIFT")
+        self.s.turn(1)
+        self.assertShows("P 13.")
+        self.s.let_go("SHIFT")
+        self.s.ms(LOAD_MS)
+        self.assertEqual(self.s.settings()["patch"], 12, "P13 loads")
+
+    def test_a_latched_shift_leaves_value_to_the_value_on_the_display(self):
+        """#77: latching Shift keeps the knob's value, and VALUE adjusts it; held Shift + VALUE steps ten patches"""
+        self.on_p3()
+        self.touch("RESONANCE", 0.3)
+        self.assertShows("   0.")
+        self.s.press("SHIFT", "SHIFT")
+        self.assertTrue(self.s.led("SYNC_SOURCE"), "latched")
+        self.assertShows("   0.", "the value stays, not SHFt")
+        self.s.turn(1)
+        self.assertShows("  0.1")
+        self.assertEqual(self.tenths("resonance"), 1)
+        self.assertEqual(self.s.settings()["patch"], 2, "still P3")
+
+    def test_a_latched_shift_with_nothing_shown_still_steps_ten_patches(self):
+        self.on_p3()
+        self.s.press("SHIFT", "SHIFT")
+        self.s.ms(1000)  # past SHFt
+        self.s.turn(1)
+        self.assertShows("P 13.")
+
+    def test_a_filter_adsr_knob_under_a_latched_shift_is_env3s_and_value_adjusts_that(self):
+        self.on_p3()
+        self.s.press("SHIFT", "SHIFT")
+        self.s.ms(1000)
+        self.touch("FIL_ATT", 0.3)
+        self.s.turn(2)
+        self.assertEqual((self.tenths("env3-att"), self.tenths("fil-att")), (2, 0))
+        self.assertEqual(self.s.settings()["patch"], 2, "still P3")
+
+    def test_latching_after_a_filter_adsr_knob_shows_shift(self):
+        """Latched, that knob is Env 3's: the filter's value it showed is no longer the knob's, so it goes"""
+        self.on_p3()
+        self.touch("FIL_ATT", 0.3)
+        self.s.press("SHIFT", "SHIFT")
+        self.assertShows("SHFt")
+        self.s.ms(1000)
+        self.s.turn(1)
+        self.assertShows("P 13.", "nothing to adjust: Shift + VALUE's ten patches")
+        self.assertEqual((self.tenths("env3-att"), self.tenths("fil-att")), (0, 0))
+
+    def test_with_stay_a_late_latch_keeps_the_value_too(self):
+        self.on_p3()
+        self.s.setting("display-hold", 1)
+        self.touch("RESONANCE", 0.3)
+        self.s.ms(5000)
+        self.s.press("SHIFT", "SHIFT")
+        self.assertShows("   0.")
+        self.s.turn(1)
+        self.assertShows("  0.1")
+        self.assertEqual(self.s.settings()["patch"], 2)
+
     def test_free_tuning_by_tenths_of_a_semitone(self):
         self.manual()
         self.s.setting("osc-tune 1 a", 2)

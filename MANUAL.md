@@ -89,14 +89,16 @@ is the default.
 Either way, a knob that was busy with something else (under Shift, in MOD ASSIGN, on the envelope page, during Seq +
 FREQ) waits from where it is when that ends, so letting go moves nothing; move it after and it takes over.
 
-**Fine adjustment:** while a knob's value is on the display (1.5 s after the last touch), turn VALUE: each click
-cycle moves that value a tenth (` 53.4`), and the value stays on the display while you turn. A knob in Free tuning
-moves a tenth of a semitone; a stepped one (FREQ in Semitones or Octave, a synced LFO FREQ, an envelope time in note
-values) a step; a value in other units (Hz, times, semitones) the same tenth of a 0-99 unit (1/990 of the knob's
-travel), so its text may not change at every click. It works on the value the display shows, the stored one if the knob is waiting with a dot, and on the
-edit layer. The knob then waits until you turn it. A save keeps the tenth. In preset mode this takes VALUE from the
-patches while the value shows; Shift + VALUE still steps ten patches. Not in a menu, a save or MOD ASSIGN, and not
-for M VOL (it isn't stored). The display goes back to whole numbers when you next touch the knob.
+**Fine adjustment:** while a knob's value is on the display (1.5 s after the last touch, or as long as the system menu's
+key 9 keeps it), turn VALUE: each click cycle moves that value a tenth (` 53.4`), and the value stays on the display
+while you turn. A knob in Free tuning moves a tenth of a semitone; a stepped one (FREQ in Semitones or Octave, a synced
+LFO FREQ, an envelope time in note values) a step; a value in other units (Hz, times, semitones) the same tenth of a
+0-99 unit (1/990 of the knob's travel), so its text may not change at every click. It works on the value the display
+shows, the stored one if the knob is waiting with a dot, and on the edit layer. The knob then waits until you turn it. A
+save keeps the tenth. In preset mode this takes VALUE from the patches while the value shows; holding Shift + VALUE
+still steps ten patches. A latched Shift leaves VALUE to the value: latch it while a value shows and keep adjusting
+that, or latch it and adjust Env 3 / 4 from the ADSR knobs. Not in a menu, a save or MOD ASSIGN, and not for M VOL (it
+isn't stored). The display goes back to whole numbers when you next touch the knob.
 
 ## Playing
 
@@ -987,6 +989,7 @@ a level of 0.8 becomes 0.6). For one shared response, take the other layer's cop
 ## Shift (Sync Source)
 
 Hold **Sync Source**, or press it twice quickly to latch it (LED on; twice again, or hold and release, to leave).
+Latching it while a knob's value shows keeps the value on the display, and VALUE still fine-adjusts it.
 While Shift is on, the knobs don't edit their printed parameters but a secondary value; the display shows the name,
 then the value. Drift, the LFO's delay and fade, unison detune and the macro offsets go where the knob points, and
 pick up as a loaded patch's knobs do: the value shows with a dot, and stays, until the knob is turned onto it or past
@@ -1097,8 +1100,8 @@ Perf and Rec do nothing while it's open.
 
 **The display's hold** (key 9) keeps an edit on the display: a knob's value, a button's name, a Shift value, VALUE's
 tenth. With `StAY` it stays until something else shows, and with seconds it stays that long from when it showed.
-Messages (`donE`, `PAnC`, `HoLd`) and menus go as ever. VALUE still fine-adjusts a knob's value only for its first
-second and a half (with seconds: for as long as it shows); after that it steps the patches again.
+Messages (`donE`, `PAnC`, `HoLd`) and menus go as ever. VALUE fine-adjusts a knob's value for as long as it shows: with
+`StAY` until something else shows (a button, a message, a loaded patch), and only then does it step the patches again.
 
 **Your init patch:** with a slot chosen here (or by Rec, the slot, Perf), a held Perf loads that patch as a
 template: its sound, routes, layer settings and step sequence, but not its slot: the slot number stays where you
