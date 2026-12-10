@@ -37,7 +37,7 @@
    "amp-rel": 60,
    "glide": 0,
    "macro1": 50,
-   "lfo-freq": 67,
+   "lfo-freq": 58,
    "lfo-amount": 0,
    "pmod-fil-env": 0,
    "env3-att": 0,
@@ -94,7 +94,8 @@
    [
     "aftertouch",
     "lfo-amount",
-    40
+    10,
+    "via:aftertouch"
    ],
    [
     "aftertouch",
