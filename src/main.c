@@ -150,7 +150,7 @@
 
 // PRO-800 SysEx: F0 00 20 32 00 01 24 00 <data> F7
 static const uint8_t sysex_header[] = {0xF0, 0x00, 0x20, 0x32, 0x00, 0x01, 0x24, 0x00};
-#define SYSEX_MAX 231 // the longest reply: every setting (54), 8 + 2 + 2 × SET_COUNT + 1
+#define SYSEX_MAX 233 // the longest reply: every setting (54), 8 + 2 + 2 × SET_COUNT + 1
 
 static volatile uint32_t ms_ticks;
 static int direct_mode;
@@ -456,7 +456,7 @@ static void played_note(int layer, int voice, uint8_t note, int on, uint8_t velo
     if (notes_out != NOTES_OUT_PLAYED)
         return;
     out_terms_check();
-    int c = out_channel_for(layer, synth_layer_mode() == LAYER_MPE ? voice + 1 : voice);
+    int c = out_channel_for(layer, synth_layer_mode() == LAYER_MPE ? synth_voice_played_channel(voice) : voice);
     note &= 0x7F;
     if (on && !out_count[c][note]++)
         midiout_note(out_ports(), (uint8_t)(0x90 | c), note, velocity ? velocity : 1);
@@ -704,6 +704,8 @@ static const char *page_name(int page)
 {
     if (page == PAGE_SYS_OUT)
         return out_page_names[alt_page % OUT_PAGES];
+    if (page == PAGE_SYS_CHANNEL && alt_page)
+        return "nPE";
     if (page >= PAGE_COUNT)
         return sys_page_names[page - PAGE_COUNT];
     if (page == PAGE_CYCLE)
@@ -769,7 +771,7 @@ static int setting_get(int page)
     switch (page) {
     case PAGE_LFO_SYNC: return (int)lfo_sync[synth_lfo_select()];
     case PAGE_LFO_TRIGGER: return alt_page ? lfo_cycles[synth_lfo_select()] - 1 : (int)lfo_trigger[synth_lfo_select()];
-    case PAGE_LAYERS: return alt_page ? synth_layer_voices() : (int)synth_layer_mode();
+    case PAGE_LAYERS: return alt_page ? synth_layer_voices() : (int)synth_patch_layer_mode();
     case PAGE_KEYTRACK: return synth_keytrack();
     case PAGE_BEND: return synth_bend_range() - 1;
     case PAGE_DETUNE: return synth_detune();
@@ -1338,6 +1340,46 @@ static void set_midi_channel(int channel)
     synth_all_off(); // a key held on a channel no longer heard would never be let go
 }
 
+// MPE input (system-wide, 0.10.6; the system menu's key 1 with Arp Up-Dn, or the host's setting), kept in bits 1-2 of
+// the panel's flags: auto, an MCM with members turns it on for every patch until one with none (or a power cycle); on,
+// every patch plays MPE; patch, only a patch whose layer mode is MPE. mpe_heard: the last MCM left a zone with members.
+enum { MPE_AUTO, MPE_ON, MPE_PATCH, MPE_SETTINGS };
+static int mpe_heard;
+
+static int mpe_setting(void)
+{
+    int m = store_midi_out(STORE_PANEL_FLAGS) >> 1 & 3;
+    return m < MPE_SETTINGS ? m : MPE_AUTO;
+}
+
+static void mpe_apply(void)
+{
+    int m = mpe_setting();
+    synth_set_mpe_input(m == MPE_ON || (m == MPE_AUTO && mpe_heard));
+}
+
+static void set_mpe_setting(int value)
+{
+    store_set_midi_out(STORE_PANEL_FLAGS, (store_midi_out(STORE_PANEL_FLAGS) & 1) | (value & 3) << 1);
+    mpe_apply();
+}
+
+// An MCM arrived (RPN 6, rpn_data()): in auto it turns MPE on, or with no members left off; the display says MPE plays
+static void mpe_configured(void)
+{
+    mpe_heard = synth_mpe_zones_set();
+    mpe_apply();
+    if (synth_layer_mode() == LAYER_MPE) {
+        display_text("nPE");
+        display_until = ms_ticks + 1000;
+    }
+}
+
+static void set_quiet_beat(int quiet) // bit 0 of the same flags
+{
+    store_set_midi_out(STORE_PANEL_FLAGS, (store_midi_out(STORE_PANEL_FLAGS) & ~1) | (quiet != 0));
+}
+
 // Knob pickup, or jump (Shift + PMOD FIL ENV, or the host's setting); system-wide
 static void set_pickup(int on)
 {
@@ -1638,7 +1680,7 @@ static int out_page_setting(void)
 static int sys_setting_count(int page)
 {
     switch (page) {
-    case PAGE_SYS_CHANNEL: return 17; // ALL, then 1-16
+    case PAGE_SYS_CHANNEL: return alt_page ? MPE_SETTINGS : 17; // ALL, then 1-16; MPE input (Arp Up-Dn)
     case PAGE_SYS_PICKUP: return 2;
     case PAGE_SYS_CC_A: case PAGE_SYS_CC_B: return 127; // controllers 1-127
     case PAGE_SYS_CLOCK: return 3;
@@ -1656,7 +1698,7 @@ static int sys_setting_count(int page)
 static int sys_setting_get(int page)
 {
     switch (page) {
-    case PAGE_SYS_CHANNEL: return midi_channel;
+    case PAGE_SYS_CHANNEL: return alt_page ? mpe_setting() : midi_channel;
     case PAGE_SYS_PICKUP: return synth_pickup();
     case PAGE_SYS_CC_A: case PAGE_SYS_CC_B: {
         int cc = synth_cc_number(page == PAGE_SYS_CC_B);
@@ -1677,7 +1719,12 @@ static int sys_setting_get(int page)
 static void sys_setting_set(int page, int value)
 {
     switch (page) {
-    case PAGE_SYS_CHANNEL: set_midi_channel(value); break;
+    case PAGE_SYS_CHANNEL:
+        if (alt_page)
+            set_mpe_setting(value);
+        else
+            set_midi_channel(value);
+        break;
     case PAGE_SYS_PICKUP: set_pickup(value); break;
     case PAGE_SYS_CC_A: case PAGE_SYS_CC_B:
         synth_set_cc_number(page == PAGE_SYS_CC_B, value + 1);
@@ -1687,7 +1734,7 @@ static void sys_setting_set(int page, int value)
     case PAGE_SYS_TEMPO: clock_set_bpm((float)(value + 30)); break;
     case PAGE_SYS_OUT: host_setting_set(out_page_setting(), value); break;
     case PAGE_SYS_HOLD: store_set_midi_out(STORE_DISPLAY_HOLD, value); break;
-    case PAGE_SYS_BEAT: store_set_midi_out(STORE_PANEL_FLAGS, !value); break;
+    case PAGE_SYS_BEAT: set_quiet_beat(!value); break;
     default: store_set_init_patch(value); break;
     }
 }
@@ -1696,7 +1743,10 @@ static void sys_show_setting(int page)
 {
     static const char clocks[3][5] = {"nIdI", "Int", "SYnC"};
     int v = sys_setting_get(page);
-    if (page == PAGE_SYS_CHANNEL && !v)
+    if (page == PAGE_SYS_CHANNEL && alt_page) {
+        static const char mpe[MPE_SETTINGS][5] = {"Auto", "on", "PAtC"};
+        display_text(mpe[v]);
+    } else if (page == PAGE_SYS_CHANNEL && !v)
         display_text("ALL");
     else if (page == PAGE_SYS_PICKUP || page == PAGE_SYS_BEAT)
         display_text(v ? "on" : "OFF");
@@ -2430,9 +2480,9 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         return;
     }
     if (kind == CONTROL_BUTTON && index == BUTTON_ARP_UP && value && menu_open
-        && (menu_page == PAGE_CYCLE || menu_page == PAGE_LAYERS || menu_page == PAGE_SYS_OUT)) {
+        && (menu_page == PAGE_CYCLE || menu_page == PAGE_LAYERS || menu_page == PAGE_SYS_OUT || menu_page == PAGE_SYS_CHANNEL)) {
         // the envelope page: its mode, trigger, timing, curve, count; the layer page: the mode or the voice share;
-        // MIDI out's: the socket, notes, channel, clock, knob CCs, program changes
+        // MIDI out's: the socket, notes, channel, clock, knob CCs, program changes; key 1's: the channel or MPE input
         alt_page = menu_page == PAGE_CYCLE ? (alt_page + 1) % ENV_PAGES : menu_page == PAGE_SYS_OUT ? (alt_page + 1) % OUT_PAGES
                  : !alt_page;
         display_text(page_name(menu_page));
@@ -2683,6 +2733,9 @@ typedef enum {
     // the panel (system-wide, 0.10.5): how long an edit stays on the display (0 as ever, 1 until something else
     // shows, 2-20 seconds; #61) and the Sync Clock LED off the beat (1; #53). The read-only ones move up by two
     SET_DISPLAY_HOLD, SET_QUIET_BEAT,
+    // MPE input (system-wide, 0.10.6): 0 auto (an MCM turns it on), 1 on (every patch plays MPE), 2 the patch's layer
+    // mode alone. The read-only ones move up by one
+    SET_MPE,
     SET_WRITABLE,                                       // read-only from here
     SET_ENV_SELECT = SET_WRITABLE, SET_PRESET_MODE, SET_CURRENT_PATCH, SET_MORPH, SET_COUNT // morph: set with 44
 } host_setting_t;
@@ -2697,7 +2750,7 @@ static int host_setting_get(int id)
     switch (id) {
     case SET_LFO1_SYNC: case SET_LFO2_SYNC: return (int)lfo_sync[id == SET_LFO2_SYNC];
     case SET_LFO1_TRIGGER: case SET_LFO2_TRIGGER: return (int)lfo_trigger[id == SET_LFO2_TRIGGER];
-    case SET_LAYERS: return (int)synth_layer_mode();
+    case SET_LAYERS: return (int)synth_patch_layer_mode(); // the patch's: MPE input may play another meanwhile
     case SET_SPLIT: return synth_split_note();
     case SET_KEYTRACK: return synth_keytrack();
     case SET_EDIT_LAYER: return synth_edit_layer();
@@ -2753,6 +2806,7 @@ static int host_setting_get(int id)
     case SET_PC_OUT: return store_midi_out(STORE_OUT_FLAGS) >> 4 & 1;
     case SET_DISPLAY_HOLD: return store_midi_out(STORE_DISPLAY_HOLD);
     case SET_QUIET_BEAT: return store_midi_out(STORE_PANEL_FLAGS) & 1;
+    case SET_MPE: return mpe_setting();
     case SET_MORPH: return synth_morph_target();
     case SET_ENV_SELECT: return synth_env_select();
     case SET_PRESET_MODE: return preset_mode;
@@ -2780,7 +2834,7 @@ static int host_setting_set(int id, int value)
         [SET_ARP_RANGE] = ARP_RANGE_MAX + 1, [SET_ARP_EXTEND] = ARP_EXTEND_COUNT, [SET_ARP_CHAOS] = ARP_CHAOS_MAX + 1,
         [SET_INIT_PATCH] = PATCH_COUNT + 1, [SET_MIDI_SOCKET] = 3, [SET_NOTES_OUT] = 3, [SET_OUT_CHANNEL] = 17,
         [SET_CLOCK_OUT] = 2, [SET_KNOB_CC] = 2, [SET_CC_OUT_A] = 128, [SET_CC_OUT_B] = 128, [SET_PC_OUT] = 2,
-        [SET_DISPLAY_HOLD] = 21, [SET_QUIET_BEAT] = 2,
+        [SET_DISPLAY_HOLD] = 21, [SET_QUIET_BEAT] = 2, [SET_MPE] = MPE_SETTINGS,
     };
     if (id < 0 || id >= SET_WRITABLE || value < 0 || value >= counts[id] || (id == SET_UNISON_VOICES && value < 2))
         return 0;
@@ -2889,7 +2943,8 @@ static int host_setting_set(int id, int value)
         cc_out_sent[id == SET_CC_OUT_B] = -1; // the value goes out again on the new number
         break;
     case SET_DISPLAY_HOLD: store_set_midi_out(STORE_DISPLAY_HOLD, value); break;
-    case SET_QUIET_BEAT: store_set_midi_out(STORE_PANEL_FLAGS, value); break;
+    case SET_QUIET_BEAT: set_quiet_beat(value); break;
+    case SET_MPE: set_mpe_setting(value); break;
     default:
         synth_set_lfo_shape((id - SET_SHAPE_L1_LFO1) / 2, (id - SET_SHAPE_L1_LFO1) % 2, value);
         break;
@@ -3579,6 +3634,31 @@ static struct {
     uint8_t rule, id, msb, on;
 } nrpn[16];
 
+// RPN (0.10.6), per channel: the parameter CC 101 / 100 select (CC 99 / 98 deselect it, as an RPN does the NRPN), and
+// bend range's semitones for its cents. Two are read, for MPE: 0 the bend range (CC 6 semitones, CC 38 cents) on a
+// zone's channel, its master's or its members' (synth_mpe_bend_range()); 6 the MCM (CC 6: the members) on channel 1
+// (the lower zone) or 16 (the upper). The others are taken and change nothing.
+static struct {
+    uint8_t msb, lsb, on, semitones;
+} rpn[16];
+
+static void mpe_configured(void);
+
+static void rpn_data(int channel, int cc, uint8_t value)
+{
+    int c = channel & 15, id = rpn[c].msb << 7 | rpn[c].lsb;
+    if (!rpn[c].on)
+        return;
+    if (id == 0 && (cc == 6 || cc == 38)) {
+        if (cc == 6)
+            rpn[c].semitones = value;
+        synth_mpe_bend_range(c, rpn[c].semitones * 100 + (cc == 38 ? (value > 99 ? 99 : value) : 0));
+    } else if (id == 6 && cc == 6 && (c == 0 || c == 15)) {
+        synth_mpe_zone(c == 15, value);
+        mpe_configured();
+    }
+}
+
 // How a value from MIDI reaches a parameter: NRPN's data entry (CC 6, the number itself for a parameter that isn't a
 // knob), its fine part (CC 38, the low 7 of 14 bits under CC 6), a step up or down (CC 96 / 97), a mapped CC (spread
 // over a parameter's range: a button on from 64, the others index = v × count / 128) and a mapped fine CC (the low 7
@@ -3758,6 +3838,11 @@ static void release_key(uint8_t note, int layers, uint8_t release_velocity)
 static void key_off(uint8_t note, uint8_t release_velocity, int channel)
 {
     int layers = synth_channel_layers(channel), held = layers & sustain;
+    if (synth_mpe_member(channel)) { // its own voice, which the master's pedal holds
+        if (layers)
+            synth_mpe_note_off(channel, note, release_velocity, held != 0);
+        return;
+    }
     sustained[note & 0x7F] |= (uint8_t)held;
     if (held)
         sustained_release[note & 0x7F] = release_velocity & 0x7F;
@@ -3771,8 +3856,14 @@ static void key_off(uint8_t note, uint8_t release_velocity, int channel)
         release_key(note, layers, release_velocity);
 }
 
+// The CCs an MPE member channel takes: its note's timbre and the RPNs (its bend range); the rest (the wheel, the pedal,
+// the knobs' CCs) are the master channel's to send
+static int member_cc(uint8_t cc) { return cc == 74 || cc == 6 || cc == 38 || cc == 100 || cc == 101; }
+
 static void control_change(uint8_t cc, uint8_t value, int channel)
 {
+    if (synth_mpe_member(channel) && !member_cc(cc))
+        return;
     if (cc == 64) { // sustain pedal, for the layers the channel plays
         int layers = synth_channel_layers(channel);
         synth_set_pedal(layers, value >= 64);
@@ -3789,24 +3880,34 @@ static void control_change(uint8_t cc, uint8_t value, int channel)
                 sustained[n] &= (uint8_t)~off;
                 release_key((uint8_t)n, off, sustained_release[n]);
             }
+        synth_mpe_pedal_up(layers); // the members' notes it held
         return;
     }
     if (cc == 0 || cc == 32) // bank select: one bank
         return;
     if (cc == 99 || cc == 98) { // NRPN: they win over a CC A / B or a map on these numbers
         nrpn[channel & 15].on = 1;
+        rpn[channel & 15].on = 0;
         if (cc == 99)
             nrpn[channel & 15].rule = value;
         else
             nrpn[channel & 15].id = value;
         return;
     }
-    if (cc == 101 || cc == 100) { // an RPN: none is taken (bend range, MPE's setup), but it deselects the NRPN
+    if (cc == 101 || cc == 100) { // an RPN: it deselects the NRPN
         nrpn[channel & 15].on = 0;
+        rpn[channel & 15].on = 1;
+        if (cc == 101)
+            rpn[channel & 15].msb = value;
+        else
+            rpn[channel & 15].lsb = value;
         return;
     }
     if (cc == 6 || cc == 38 || cc == 96 || cc == 97) {
-        nrpn_data(channel, cc == 6 ? FROM_COARSE : cc == 38 ? FROM_FINE : cc == 96 ? FROM_UP : FROM_DOWN, value);
+        if (rpn[channel & 15].on)
+            rpn_data(channel, cc, value);
+        else
+            nrpn_data(channel, cc == 6 ? FROM_COARSE : cc == 38 ? FROM_FINE : cc == 96 ? FROM_UP : FROM_DOWN, value);
         return;
     }
     int assigned = cc == synth_cc_number(0) || cc == synth_cc_number(1);
@@ -3817,7 +3918,9 @@ static void control_change(uint8_t cc, uint8_t value, int channel)
     }
     if (cc == 74) { // timbre: the channel's voice in the per-channel modes, else the layers it plays
         int pv = synth_channel_voice(channel);
-        if (pv >= 0)
+        if (synth_mpe_member(channel))
+            synth_mpe_timbre(channel, value);
+        else if (pv >= 0)
             synth_voice_timbre(pv, value);
         else
             synth_timbre(value, synth_channel_layers(channel));
@@ -3923,8 +4026,8 @@ static void realtime(uint8_t status, uint16_t data, uint32_t cycles)
 
 // A channel message's channel counted from the MIDI channel setting, or -1 if the synth isn't listening to it. Set
 // to every channel, it's the channel as it comes; set to N, it's N (0 from here on) and, in the layer modes that
-// play by channel, the ones after it: channel mode N and N + 1, a voice per channel N to N + 7, MPE N (the master)
-// to N + 8.
+// play by channel, the ones after it: channel mode N and N + 1, a voice per channel N to N + 7, MPE N (the lower
+// zone's master) to 16.
 static int listen_channel(uint8_t status)
 {
     int channel = status & 0x0F;
@@ -3935,7 +4038,7 @@ static int listen_channel(uint8_t status)
     switch (synth_layer_mode()) {
     case LAYER_CHANNEL: span = 2; break;
     case LAYER_VOICE_PER_CHANNEL: span = VOICE_COUNT; break;
-    case LAYER_MPE: span = VOICE_COUNT + 1; break;
+    case LAYER_MPE: span = 16; break; // every channel from it up: the zones say which play
     default: span = 1; break;
     }
     return channel >= 0 && channel < span ? channel : -1;
@@ -3984,6 +4087,8 @@ static void handle_midi(void)
                     record_show(seq_record_note(p[2], p[3]));
                 if (pv >= 0)
                     synth_voice_note_on(pv, p[2], p[3]);
+                else if (synth_mpe_member(channel))
+                    synth_mpe_note_on(channel, p[2], p[3]);
                 else {
                     int layers = synth_key_layers(p[2], channel);
                     int rest = layers & ~(recording ? 0 : seq_key_on(p[2], p[3], layers));
@@ -4010,7 +4115,7 @@ static void handle_midi(void)
                 synth_all_off();
                 notes_out_off();
             }
-            if (status == 0xB0 && p[2] == 1)
+            if (status == 0xB0 && p[2] == 1 && !synth_mpe_member(p[1] & 0x0F)) // a member's CC 1 is no wheel
                 synth_mod_wheel(p[3], synth_channel_layers(p[1] & 0x0F));
             if (status == 0xB0)
                 control_change(p[2], p[3], p[1] & 0x0F);
@@ -4019,6 +4124,8 @@ static void handle_midi(void)
             int channel = p[1] & 0x0F, pv = synth_channel_voice(channel);
             if (pv >= 0)
                 synth_voice_bend(pv, p[2] | p[3] << 7);
+            else if (synth_mpe_member(channel))
+                synth_mpe_bend(channel, p[2] | p[3] << 7);
             else
                 synth_pitch_bend(p[2] | p[3] << 7, synth_channel_layers(channel));
             break;
@@ -4027,6 +4134,8 @@ static void handle_midi(void)
             int channel = p[1] & 0x0F, pv = synth_channel_voice(channel);
             if (pv >= 0)
                 synth_voice_pressure(pv, p[2]);
+            else if (synth_mpe_member(channel))
+                synth_mpe_pressure(channel, p[2]);
             else
                 synth_aftertouch(p[2], synth_channel_layers(channel));
             break;
@@ -4098,6 +4207,7 @@ int main(void)
             synth_set_cc_number(k, store_cc_number(k));
     midi_channel = store_midi_channel();
     synth_set_pickup(store_pickup());
+    mpe_apply(); // MPE input set to on: every patch plays MPE from the start
     clock_source = store_clock_source();
     clock_bpm = (float)store_bpm_tenths() / 10.0f;
     clock_period = (uint32_t)((float)system_hz * 60.0f / (clock_bpm * 24.0f));

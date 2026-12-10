@@ -5936,6 +5936,325 @@ class MidiPlaying(PanelTest):
         self.assertEqual(self.s.cmd("ms 5"), "update mode")
 
 
+class Mpe(PanelTest):
+    """MPE (0.10.6): a voice per note on whichever member channel it comes, the zones and bend ranges from the RPNs, the
+    system-wide setting (MANUAL, MPE). Channels as they come (the MIDI channel on all); 0 is channel 1."""
+
+    AFTERTOUCH, TIMBRE, CUTOFF = 6, 19, 3  # pro800.SOURCE_NAMES / DEST_NAMES
+
+    def setUp(self):
+        super().setUp()
+        self.s.no_routes()
+
+    def bend(self, channel, value):
+        self.s.midi(0xE0 | channel, value & 0x7F, value >> 7)
+
+    def bend_semitones(self, channel, semitones, member_range=48):
+        self.bend(channel, 8192 + round(semitones * 8192 / member_range))
+
+    def rpn(self, channel, msb, lsb, value, fine=None):
+        self.s.cc(101, msb, channel)
+        self.s.cc(100, lsb, channel)
+        self.s.cc(6, value, channel)
+        if fine is not None:
+            self.s.cc(38, fine, channel)
+        self.s.ms(2)
+
+    def mcm(self, members, upper=False):
+        self.rpn(15 if upper else 0, 0, 6, members)
+
+    def play(self, note, channel, velocity=100):
+        """The voice the note took"""
+        before = set(self.s.gated())
+        self.s.note(note, velocity, channel)
+        new = set(self.s.gated()) - before
+        self.assertEqual(len(new), 1, f"one new voice for note {note} on channel {channel + 1}")
+        return new.pop()
+
+    def pitch(self, voice):
+        self.s.ms(60)  # past the bend's smoothing
+        return self.s.cvs()[voice]
+
+    def route(self, source, dest, depth, layer=0):
+        v = depth + 99
+        self.s.request(0x56, layer, source, dest, v >> 7, v & 0x7F)
+
+    def test_every_member_channel_of_a_linnstrument_plays(self):
+        """LinnStrument's MPE default: channel 1 the master, notes rotating over channels 2-16"""
+        self.s.setting("layers", 5)
+        voices = {channel: self.play(60 + channel, channel) for channel in range(9, 16)}
+        self.s.ms(60)
+        before = self.s.cvs()
+        self.bend_semitones(12, 3)
+        self.s.ms(60)
+        after = self.s.cvs()
+        moved = [c for c, v in voices.items() if after[v] != before[v]]
+        self.assertEqual(moved, [12], "channels 10-16 are members as 2-9 are: a bend is its own note's")
+
+    def test_a_ninth_note_takes_the_oldest_voice(self):
+        self.s.setting("layers", 5)
+        for channel in range(1, 9):
+            self.s.note(50 + channel, channel=channel)
+        self.assertEqual(len(self.s.gated()), 8)
+        self.s.note(70, channel=9)
+        self.assertEqual(len(self.s.gated()), 8, "a voice stolen, not a note dropped")
+        self.s.note_off(51, channel=1)
+        self.assertEqual(len(self.s.gated()), 8, "channel 2's note was the one stolen: its note-off finds nothing")
+
+    def test_a_member_channels_bend_moves_its_own_note_only(self):
+        self.s.setting("layers", 5)
+        a = self.play(60, 1)
+        b = self.play(60, 12)
+        before_a, before_b = self.pitch(a), self.pitch(b)
+        self.bend_semitones(12, 12)
+        self.assertAlmostEqual(self.pitch(b) - before_b, 12 * CV_PER_SEMITONE, delta=3)
+        self.assertEqual(self.pitch(a), before_a)
+
+    def test_the_same_note_on_two_channels_is_two_voices(self):
+        """A LinnStrument plays one pitch from several rows"""
+        self.s.setting("layers", 5)
+        self.play(60, 1)
+        self.play(60, 2)
+        self.s.note_off(60, channel=1)
+        self.assertEqual(len(self.s.gated()), 1, "channel 3's stays")
+
+    def test_bend_sent_before_the_note_is_the_notes(self):
+        self.s.setting("layers", 5)
+        reference = self.play(72, 4)
+        self.bend_semitones(3, 12)
+        bent = self.play(60, 3)
+        self.assertAlmostEqual(self.pitch(bent), self.pitch(reference), delta=3)
+
+    def test_pressure_sent_before_the_note_is_the_notes(self):
+        self.s.setting("layers", 5)
+        self.route(self.AFTERTOUCH, self.CUTOFF, 60)
+        plain = self.play(60, 4)
+        self.s.midi(0xD3, 127)  # channel 4's pressure, then its note
+        pressed = self.play(60, 3)
+        self.s.ms(60)
+        cvs = self.s.cvs()
+        self.assertGreater(cvs[CV_FIL1 + pressed], cvs[CV_FIL1 + plain] + 1000)
+
+    def test_a_new_note_on_a_channel_starts_from_that_channels_state(self):
+        """A voice last used by a bent note on another channel doesn't keep that bend"""
+        self.s.setting("layers", 5)
+        for channel in range(1, 9):
+            self.s.note(60, channel=channel)
+        self.bend_semitones(1, 24)
+        for channel in range(1, 9):
+            self.s.note_off(60, channel=channel)
+        self.s.cc(123, 0)
+        self.s.ms(5)
+        reference = self.play(60, 9)
+        others = [self.play(60, channel) for channel in range(10, 16)]
+        for v in others:
+            self.assertAlmostEqual(self.pitch(v), self.pitch(reference), delta=3)
+
+    def test_pressure_and_timbre_reach_only_their_channels_note(self):
+        self.s.setting("layers", 5)
+        self.route(self.AFTERTOUCH, self.CUTOFF, 40)
+        self.route(self.TIMBRE, self.CUTOFF, 40)
+        a = self.play(60, 1)
+        b = self.play(60, 2)
+        self.s.ms(60)
+        start = self.s.cvs()
+        self.s.midi(0xD2, 127)
+        self.s.ms(60)
+        after = self.s.cvs()
+        self.assertGreater(after[CV_FIL1 + b], start[CV_FIL1 + b] + 500, "pressure")
+        self.assertEqual(after[CV_FIL1 + a], start[CV_FIL1 + a])
+        self.s.cc(74, 127, 1)
+        self.s.ms(60)
+        later = self.s.cvs()
+        self.assertGreater(later[CV_FIL1 + a], after[CV_FIL1 + a] + 500, "timbre")
+        self.assertEqual(later[CV_FIL1 + b], after[CV_FIL1 + b])
+
+    def test_rpn_0_sets_the_members_bend_range(self):
+        self.s.setting("layers", 5)
+        v = self.play(60, 1)
+        unbent = self.pitch(v)
+        self.rpn(1, 0, 0, 24)
+        self.bend(1, 16383)
+        self.assertAlmostEqual(self.pitch(v) - unbent, 24 * CV_PER_SEMITONE, delta=4)
+        self.rpn(2, 0, 0, 12, fine=50)  # any member channel sets the zone's
+        self.assertAlmostEqual(self.pitch(v) - unbent, 12.5 * CV_PER_SEMITONE, delta=4)
+
+    def test_rpn_0_on_the_master_sets_the_masters_bend_range(self):
+        self.s.setting("layers", 5)
+        v = self.play(60, 1)
+        unbent = self.pitch(v)
+        self.rpn(0, 0, 0, 7)
+        self.bend(0, 16383)
+        self.assertAlmostEqual(self.pitch(v) - unbent, 7 * CV_PER_SEMITONE, delta=4)
+
+    def test_an_mcm_sets_the_zones_size_and_the_bend_ranges_back(self):
+        self.s.setting("layers", 5)
+        self.rpn(1, 0, 0, 24)
+        self.mcm(3)
+        self.s.note(60, channel=4)
+        self.assertEqual(self.s.gated(), [], "channel 5 is outside a 3-channel zone")
+        v = self.play(60, 3)
+        unbent = self.pitch(v)
+        self.bend(3, 16383)
+        self.assertAlmostEqual(self.pitch(v) - unbent, 48 * CV_PER_SEMITONE, delta=8, msg="the MCM put 48 back")
+
+    def test_an_mcm_turns_mpe_on_whatever_the_patch(self):
+        self.assertEqual(self.s.settings()["layers"], 0)
+        self.mcm(15)
+        a = self.play(60, 1)
+        b = self.play(60, 2)
+        before_a = self.pitch(a)
+        self.bend_semitones(2, 5)
+        self.assertEqual(self.pitch(a), before_a, "a member's bend is its note's")
+        self.assertEqual(self.s.settings()["layers"], 0, "the patch keeps its own mode")
+        self.s.cc(123, 0)
+        self.mcm(0)
+        self.s.note(60, channel=3)
+        self.s.note(64, channel=4)
+        self.s.ms(5)
+        before = [self.pitch(v) for v in self.s.gated()]
+        self.bend_semitones(4, 1, member_range=2)
+        after = [self.pitch(v) for v in self.s.gated()]
+        self.assertTrue(all(x > y for x, y in zip(after, before)), "an MCM of no members: the patch's mode again")
+
+    def test_with_mpe_on_every_patch_plays_mpe(self):
+        self.s.setting("mpe", 1)
+        a = self.play(60, 1)
+        b = self.play(60, 2)
+        before_a = self.pitch(a)
+        self.bend_semitones(2, 5)
+        self.assertEqual(self.pitch(a), before_a)
+        self.s.press("REC", "5")
+        self.s.press("REC")
+        self.s.ms(1100)
+        self.s.setting("mpe", 0)
+        self.assertEqual(self.s.settings()["layers"], 0, "saved with its own mode, not MPE")
+
+    def test_set_to_the_patch_an_mcm_changes_nothing(self):
+        self.s.setting("mpe", 2)
+        self.mcm(15)
+        a = self.play(60, 1)
+        b = self.play(64, 2)
+        before = self.pitch(a)
+        self.bend_semitones(2, 1, member_range=2)
+        self.assertGreater(self.pitch(a), before, "the bend reaches every note, as without MPE")
+
+    def test_the_upper_zone_plays_layer_2(self):
+        self.s.setting("layers", 5)
+        self.mcm(7)
+        self.mcm(7, upper=True)
+        self.assertLess(self.play(60, 1), 4, "the lower zone: layer 1's voices")
+        self.assertGreaterEqual(self.play(60, 14), 4, "the upper zone: layer 2's")
+        self.assertGreaterEqual(self.play(64, 15), 4, "its master plays layer 2 too")
+
+    def test_a_zone_alone_has_every_voice(self):
+        self.s.setting("layers", 5)
+        self.mcm(0)
+        self.mcm(15, upper=True)
+        for channel in range(14, 6, -1):
+            self.s.note(60, channel=channel)
+        self.assertEqual(len(self.s.gated()), 8)
+
+    def test_master_pedal_holds_member_notes(self):
+        self.s.setting("layers", 5)
+        self.play(60, 1)
+        self.s.cc(64, 127, 0)
+        self.s.note_off(60, channel=1)
+        self.assertEqual(len(self.s.gated()), 1, "held by the pedal")
+        self.s.cc(64, 0, 0)
+        self.s.ms(2)
+        self.assertEqual(self.s.gated(), [], "let go with it")
+
+    def test_a_members_pedal_and_mod_wheel_change_nothing(self):
+        self.s.setting("layers", 5)
+        self.route(5, self.CUTOFF, 60)  # the mod wheel
+        a = self.play(60, 1)
+        self.s.ms(60)
+        before = self.s.cvs()[CV_FIL1 + a]
+        self.s.cc(1, 127, 2)
+        self.s.cc(64, 127, 2)
+        self.s.ms(60)
+        self.assertEqual(self.s.cvs()[CV_FIL1 + a], before, "a member's CC 1 is no wheel")
+        self.s.note_off(60, channel=1)
+        self.assertEqual(self.s.gated(), [], "a member's pedal holds nothing")
+
+    def test_master_notes_and_member_notes_dont_take_each_others_voices(self):
+        self.s.setting("layers", 5)
+        self.play(60, 1)
+        self.play(60, 0)
+        self.s.note_off(60, channel=0)
+        self.assertEqual(len(self.s.gated()), 1, "the master's note-off leaves the member's note")
+
+    def test_a_released_note_follows_its_channel_until_the_channel_plays_again(self):
+        self.s.setting("layers", 5)
+        self.s.param(0, "amp-rel", 16383)
+        a = self.play(60, 1)
+        self.s.note_off(60, channel=1)
+        unbent = self.pitch(a)
+        self.bend_semitones(1, 2)
+        self.assertAlmostEqual(self.pitch(a) - unbent, 2 * CV_PER_SEMITONE, delta=3, msg="its tail still bends")
+        self.bend_semitones(1, 0)
+        b = self.play(67, 1)
+        self.assertNotEqual(a, b)
+        self.bend_semitones(1, 5)
+        self.assertEqual(self.pitch(a), unbent, "the channel's new note has it now")
+
+    def test_a_bend_glides_over_a_few_milliseconds(self):
+        self.s.setting("layers", 5)
+        v = self.play(60, 1)
+        unbent = self.pitch(v)
+        self.bend_semitones(1, 12)
+        self.s.ms(2)
+        early = self.s.cvs()[v] - unbent
+        full = 12 * CV_PER_SEMITONE
+        self.assertGreater(early, 0)
+        self.assertLess(early, 0.8 * full, "no step: smoothed")
+        self.assertAlmostEqual(self.pitch(v) - unbent, full, delta=3)
+
+    def test_the_system_menu_sets_mpe(self):
+        self.s.long_press("SETTINGS")
+        self.s.press("1")
+        self.assertShows("CHnL")
+        self.s.press("ARP_UP")
+        self.assertShows("nPE")
+        self.s.ms(800)
+        self.assertShows("Auto")
+        self.s.turn(1)
+        self.assertShows("on")
+        self.s.turn(1)
+        self.assertShows("PAtC")
+        self.assertEqual(self.s.settings()["mpe"], 2)
+        self.s.press("SETTINGS")
+
+    def test_the_setting_survives_a_power_cycle_with_the_beat_led(self):
+        self.s.setting("mpe", 1)
+        self.s.setting("beat-led", 1)
+        self.s.ms(1100)
+        self.power_cycle()
+        self.s.ms(1600)
+        settings = self.s.settings()
+        self.assertEqual((settings["mpe"], settings["beat-led"]), (1, 1))
+        self.s.setting("beat-led", 0)
+        self.assertEqual(self.s.settings()["mpe"], 1, "the beat LED leaves it")
+
+    def test_an_mcm_shows_mpe_on_the_display(self):
+        self.mcm(15)
+        self.assertShows("nPE")
+
+    def test_played_notes_go_out_on_the_channel_they_came_on(self):
+        self.s.setting("layers", 5)
+        self.s.setting("notes-out", 2)
+        self.s.ms(10)
+        self.s.cmd("out")
+        self.s.note(60, 100, channel=12)
+        self.s.ms(10)
+        out = channel_messages(bytes.fromhex(self.s.cmd("out")))
+        self.assertIn((0x9C, 60, 100), out, "channel 13's note on channel 13, whichever voice took it")
+        self.s.note_off(60, channel=12)
+        self.s.ms(10)
+        self.assertIn(0x8C, [m[0] for m in channel_messages(bytes.fromhex(self.s.cmd("out")))])
+
+
 class VoiceModes(PanelTest):
     def test_poly(self):
         for note in (60, 64, 67):

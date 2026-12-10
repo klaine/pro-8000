@@ -156,7 +156,7 @@ static void global_mark(void)
 // The global block's bytes. 0-15 from 0.7 (checksum at 12 over 0-11), 16-18 the clock (0.9.0, outside it, range-checked).
 // From 0.10.0 (NOTES: the 0.10.0 plan's allocation table): 19 the init patch (slot + 1), 20-27 for MIDI out (20 the socket,
 // 21 notes out, 22 out channel, 23 flags, 24-25 CC out numbers; from 0.10.5 26 the display hold and 27 the panel's
-// flags, spare until then and so 0), 28-31 a checksum over 16-27. Bytes 20-27
+// flags, spare until then and so 0; from 0.10.6 its bits 1-2 MPE input, which 0.10.5 doesn't know: it reads the byte as 0), 28-31 a checksum over 16-27. Bytes 20-27
 // are written 0 until they're used, under a valid checksum, so a 0 there must always mean that field's default (CC out
 // 0: its default number, as CC A / B's 0 does). 0.9.5 writes only 0-19, so a block it wrote (any setting changed, a
 // format, another last patch) and older leftovers fail the checksum and read as the defaults; a downgrade that never
@@ -302,7 +302,7 @@ void store_init(void)
     global.valid = get32(b) == GLOBAL_MAGIC && get32(b + 12) == checksum(b, 12);
     int ext = global.valid && get32(b + 28) == checksum(b + GLOBAL_EXT, 28 - GLOBAL_EXT); // 0.10.0's bytes 19-27
     global.init_slot = ext && b[19] <= PATCH_COUNT ? b[19] : 0;
-    static const uint8_t out_max[STORE_MIDI_OUT_FIELDS] = {2, 2, 16, 0x13, 127, 127, 20, 1}; // the flags: bits 0, 1 and 4; bit 0
+    static const uint8_t out_max[STORE_MIDI_OUT_FIELDS] = {2, 2, 16, 0x13, 127, 127, 20, 7}; // the flags: bits 0, 1 and 4; 0-2
     _Static_assert(20 + STORE_MIDI_OUT_FIELDS <= 28, "the fields fit before the checksum");
     for (int i = 0; i < STORE_MIDI_OUT_FIELDS; i++) {
         int bits = i == STORE_OUT_FLAGS || i == STORE_PANEL_FLAGS;

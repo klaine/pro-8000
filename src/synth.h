@@ -16,8 +16,8 @@ typedef enum {
     LAYER_CHANNEL, // MIDI channel 2 plays layer 2, every other channel layer 1; 4 voices each
     // One sound, a voice per MIDI channel, each mono with its own pitch bend, pressure and CC 74:
     LAYER_VOICE_PER_CHANNEL, // channels 1-8 play voices 1-8 (bend range: the bend setting); other channels, nothing
-    LAYER_MPE,               // MPE lower zone: channel 1 is the master (its bend, wheel, pressure and pedal reach
-                             // every voice), channels 2-9 play voices 1-8 with 48 semitones of bend
+    LAYER_MPE,               // MPE: a zone's master channel reaches every voice of the zone, each note on a member
+                             // channel takes a voice of its own as it starts (synth_mpe_*() below)
     LAYER_MODE_COUNT
 } layer_mode_t;
 
@@ -31,8 +31,8 @@ typedef enum {
 
 void synth_init(void);
 void synth_note_on(uint8_t note, uint8_t velocity, int channel); // channel 0-15
-// The per-channel layer modes: the voice a MIDI channel (0-15) plays, or -1 (none, or MPE's master channel), and
-// what its channel's messages do to that voice.
+// 8CH: the voice a MIDI channel (0-15) plays, or -1 (none; and in MPE always: its voices go to notes as they start),
+// and what its channel's messages do to that voice.
 int synth_channel_voice(int channel);
 int synth_channel_plays(int channel); // 0 for a channel the mode gives nothing to play (8CH: channels 9-16)
 void synth_voice_note_on(int voice, uint8_t note, uint8_t velocity);
@@ -43,6 +43,26 @@ void synth_voice_bend(int voice, int value); // 14-bit, centre 8192
 void synth_voice_pressure(int voice, uint8_t value);
 void synth_voice_timbre(int voice, uint8_t value); // CC 74
 void synth_timbre(uint8_t value, int layers);      // CC 74 for the layers a channel plays (a mod source)
+
+// MPE (0.10.6). Channels as main.c numbers them (0-15, counted from the MIDI channel setting). The lower zone's master
+// is channel 0 and its members 1..n; the upper zone's master is 15 and its members 15 - n..14. Until an MCM (RPN 6 on
+// a master channel) says otherwise the lower zone has 15 members and the upper none. With both zones, the lower plays
+// layer 1 and the upper layer 2, sharing the voices as split does; one zone alone plays layer 1 on every voice.
+enum { MPE_NONE, MPE_LOWER_MASTER, MPE_LOWER_MEMBER, MPE_UPPER_MASTER, MPE_UPPER_MEMBER };
+int synth_mpe_role(int channel);               // in the zones as they are, whether MPE plays or not
+int synth_mpe_member(int channel);             // 1: MPE plays, and the channel is a member's
+void synth_mpe_zone(int upper, int members);   // an MCM: 0-15 members (the other zone gives way); bend ranges reset
+int synth_mpe_zones_set(void);                 // 1 if either zone has members
+void synth_mpe_bend_range(int channel, int cents); // RPN 0 on a zone's channel: its master's or its members' range
+void synth_set_mpe_input(int on);              // every patch plays MPE, whatever its own layer mode (main.c decides)
+layer_mode_t synth_patch_layer_mode(void);     // the patch's own layer mode, as it's shown and stored
+int synth_voice_played_channel(int voice);     // the channel a voice's note came on (a master's note: its master's)
+void synth_mpe_note_on(int channel, uint8_t note, uint8_t velocity);
+void synth_mpe_note_off(int channel, uint8_t note, uint8_t release_velocity, int pedal); // pedal: hold it until it's up
+void synth_mpe_pedal_up(int layers);           // the notes it held on these layers go
+void synth_mpe_bend(int channel, int value);   // 14-bit, centre 8192
+void synth_mpe_pressure(int channel, uint8_t value);
+void synth_mpe_timbre(int channel, uint8_t value);
 // More mod sources from MIDI: the sustain pedal's state and the two assignable controllers (CC A / CC B), for the
 // layers a channel plays; and which controller numbers those are (1-127, kept in the system settings)
 void synth_set_pedal(int layers, int down);

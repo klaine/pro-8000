@@ -3,7 +3,7 @@
  "name": "MPE Glide",
  "group": "other",
  "notes": {
-  "sound": "MPE (lower zone): each note on channels 2-9 has 48 semitones of bend, its slide (CC 74) opens its filter and its pressure brings in vibrato. Two saws 7 cents apart, soft attack.",
+  "sound": "MPE (lower zone): each note on channels 2-16 has its own bend (48 semitones), its slide (CC 74) opens its filter and its pressure brings in vibrato. Two saws 7 cents apart, soft attack.",
   "shows": "The mpe layer mode; per-note Timbre, aftertouch and bend; per-voice LFOs."
  },
  "buttons": [

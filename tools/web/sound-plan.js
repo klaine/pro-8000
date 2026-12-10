@@ -27,6 +27,7 @@ const SETTINGS = ["lfo1Sync", "lfo1Trigger", "layers", "split", "keytrack", "lfo
   // the panel (system-wide, 0.10.5): how long an edit stays on the display (0 as ever, 1 stay, 2-20 s), the
   // Sync Clock LED off the beat (1)
   "displayHold", "quietBeat",
+  "mpe", // MPE input (system-wide, 0.10.6): 0 auto (an MCM turns it on), 1 on (every patch), 2 the patch's layer mode
   "envSelect", "presetMode", "patch", "morph"];
 const SET_ID = Object.fromEntries(SETTINGS.map((n, i) => [n, i]));
 const READ_ONLY = 4; // envSelect, presetMode, patch, morph: the end of the 54 reply

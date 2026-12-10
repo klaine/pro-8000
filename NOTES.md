@@ -2073,7 +2073,7 @@ Nothing here is needed for the synth to work; this is what's open, consolidated 
 
 **Features**
 
-- MPE: the RPNs for the member bend range and zone layout (fixed at the lower zone, channels 2-9, 48 semitones).
+- ~~MPE: the RPNs for the member bend range and zone layout~~: done (2026-12-10, see the MPE section at the end).
 - LFO delay / fade per layer (today per LFO, shared by both layers; the format-2 record has room).
 - SYNC IN with a real clock source (2 ppq assumed), and a pulses-per-quarter setting if it isn't.
 - Shift + Arp Up-Dn to swap the two LFOs, Shift + Tune for the last tune's result: not done (LFO 1's routing
@@ -3093,3 +3093,85 @@ planist79's PRs #81 and #82 fixed these separately; reviewed, then done here in 
   since latched that knob is Env 3's.
 - `value_adjustable()` in `main.c` is the one test for both, the nudge and the latch. The latch asks it after
   `shift_set()`, since `synth_pot_param()` follows the engine's Shift. Tests in `ValueNudge` (six; four fail on 0.10.5).
+
+
+## MPE for a LinnStrument (2026-12-10, simulated only, nothing tried on the synth)
+
+Asked for: a LinnStrument with full MPE. A review of `nPE` against it found:
+- `nPE` tied member channel N to voice N - 2 (channels 2-9). A LinnStrument rotates its notes over channels 2-16, so
+  channels 10-16 fell through to the poly path, as master notes: they sounded, but a bend or pressure on any of them
+  moved all of them (bend → the layer's `bend[l]`), and a second note at a pitch already held on a member reused that
+  member's voice by key.
+- No RPN was read: the member range was fixed at 48 and the zone at the lower one, 8 members.
+- The layer mode is the patch's, and only P58 has `nPE`: any other patch turned per-note bends into one shared bend.
+- `gate_on()` zeroed the pressure, so pressure sent before a note (the MPE spec's order) was lost.
+- Per-voice bend, pressure and timbre went straight into the pass's terms, stepped as the 5-pin socket brings them.
+- A member's CC 1 and CC 64 reached every voice; a master's note-off released a member's note on the same key.
+
+Done:
+- **Voices by note** (`synth_mpe_note_on()`): a member's note takes a voice with `allocate()`'s order but never by key
+  (size 0), and remembers its channel (`mpe_channel`). The channel's bend, pressure and timbre are kept per channel
+  (`chan_*`) and copied into the voice at its start, and into every voice on that channel as they come. A released
+  voice keeps following its channel until the channel's next note cuts it (MPE spec); `synth_all_off()` cuts every
+  link. The poly path (master notes) skips member voices by key, on and off, and in MPE never plays mono or unison
+  (`mono()`, `unison_on()`).
+- **Zones** (`synth_mpe_zone()`, from RPN 6 on channel 1 or 16): members per zone; the other zone gives way past 14
+  between them. None set plays as the lower zone with 15 members. Both set: the lower plays layer 1, the upper layer 2
+  (`one_layer()` is false then, `voice_split()` 4 + 4 or the patch's `Lr.Uo`). A channel outside the zones plays nothing
+  (`synth_channel_layers()` 0). `listen_channel()` takes every channel from the set one up in MPE.
+- **RPN** (`main.c`, `rpn[16]` beside `nrpn[16]`; each deselects the other): 0 the bend range in cents on a zone's
+  master (its `bend[l]`, else the patch's range) or a member (the zone's, the voices playing too, `bend_scale`); 6 the
+  MCM, which also resets that zone's ranges. A member channel takes only CC 74 and the RPN CCs (`member_cc()`).
+- **The pedal** on the master holds the members' notes (`pedal_held`) until it's up (`synth_mpe_pedal_up()`).
+- **MPE input**, host setting 106 (`mpe`; the read-only ones move to 107-110, `SYSEX_MAX` 233), bits 1-2 of the
+  global block's byte 27 (the panel's flags; 0.10.5 reads a byte with them set as 0, so a downgrade loses the quiet
+  beat LED too): auto (an MCM with members turns MPE on for every patch, RAM only, `mpe_heard`), on, patch. The engine
+  keeps the patch's mode apart (`patch_layer_mode`): it's what `LAYr`, setting 2 and a save show and store. The system
+  menu's key 1 has it behind Arp Up-Dn (`nPE`: `Auto` / `on` / `PAtC`); an MCM that leaves MPE playing shows `nPE`.
+- **Smoothing**: `bend_now`, `pressure_now`, `timbre_now` follow their targets in `voice_slow()` with a 4 ms time
+  constant (a pass is 1-3 ms, so a step becomes two or three). `gate_on()` sets them to the targets, so a note's first
+  values aren't glided. `SRC_BEND`, `SRC_AFTERTOUCH` and `SRC_TIMBRE` read them, in every mode (poly pressure too).
+- 8CH keeps its fixed channels; its pressure before a note is kept too.
+- Played notes out in MPE go on the channel the note came on (`played_channel`, set before the note goes out), master
+  notes on their zone's master.
+- Tests: `Mpe` in `test_panel.py` (25; the LinnStrument rotation, stealing, two voices for one pitch, pre-note bend and
+  pressure, per-note pressure and timbre, RPN 0 on members and master, MCM zones and auto, MPE input on / patch,
+  the upper zone on layer 2, the pedal, member CCs, the release following its channel, the glide, the menu page,
+  storage, notes out). `test_pro800.py`: `set mpe`, the settings count 111. Firmware 112.6 kB (was 109.9).
+
+Not done or not known:
+- Not tried with a LinnStrument. Whether it sends the MCM at its own power-up isn't known here; MANUAL says to toggle its
+  MPE, or set MPE input to on.
+- The upper zone's master is the last channel as `listen_channel()` counts, so with the MIDI channel set past 1 there
+  is none.
+- The 4 ms glide is a guess at the LinnStrument's DIN rate; listen before changing it.
+
+### On the synth (2026-12-10, a second machine)
+
+This synth ran stock 1.4.6. Backed up first into `backup/2026-12-10-stock-1.4.6/` (the stock `backup`: 100 patches,
+0 failed; then, under PRO-8000, `eeprom-stock.bin`, read twice and identical, header `A5 16 61 00`). No stock `.syx` on
+this Mac (SynthTribe isn't installed): going back needs it downloaded first. `install` of 0.10.6: `03 31`, 538 messages,
+`01 00 00`, then no answer within the tool's 75 s (the port came back a little later; `firmware 0.10.6`, no fault).
+`format --yes`; `tune` (24 of 24); `check` on the init sound: oscillators within 3.6 cents from note 48 up (note 36's
+octave misread on two). In panel mode `check` read osc A at one pitch: FREQ A 95 with Sync and poly-mod on, as line 393 says.
+
+No audio input here (no Move; the H9000's first input was silent), so pitch came from the comparator (`measure_once`, 32
+periods), one voice sounding at a time, on P128's init sound, through `pro800.py`'s connection
+(`scratchpad/mpe_hw.py`, not kept). 12 of 12:
+
+| Check | Read |
+|---|---|
+| channel 13's note, bend +12 at 48 | +1200.1 cents |
+| channel 2's note after channel 13's bend | +1.2 |
+| bend before the note, +7 | +699.4 |
+| RPN 0 on a member: 24, full bend | +2399.4 |
+| another member's RPN 0: 12.50, on the note playing | +1250.2 |
+| RPN 0 on the master: 7, full bend | +700.4 |
+| notes on channels 10-16 and 2: 8 gated; a ninth: 8 | yes |
+| MCM 3: channel 6 nothing, channel 4 one voice | yes |
+| two zones (7 + 7): lower on voice 3, upper on voice 5 | yes |
+| MCM 0 in auto: the patch's mode, channel 3's bend on channel 2's note | +200.9 |
+| master pedal holds a member's note, lets it go | yes |
+
+`set mpe on` / `auto` read back; the patch's `layers` stayed `off`. `timing` idle: pass 1161 µs (1239 over a second; 0.10.5
+had 1206), longest 4205 µs right after a settings write. Not measured: level (pressure → VCA), the glide, the panel page.

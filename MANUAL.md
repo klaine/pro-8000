@@ -106,12 +106,12 @@ Play over USB MIDI or the 5-pin MIDI IN socket, on any channel, or on one: Shift
 channel, `ALL` (the default) or 1-16, also on the web page (Sound tab, by CC A / B) and with `pro800 set midi-channel`.
 It's a system setting, kept when you load patches and stored about a second after the last change (see Settings menu). In the layer modes that play by channel it's the first of their
 channels: channel mode plays layer 1 on it and layer 2 on the next, `8CH` voices 1-8 on it and the seven after,
-`nPE` takes it as the master and the eight after as the members (set 1, these are the channels in Layers below).
+`nPE` takes it as the lower zone's master and the channels after it as the members (set 1, these are the channels in Layers below).
 Notes, controllers, bend, pressure and program changes on other channels are ignored; clock and SysEx aren't. Pitch bend is ±2 semitones by default (Settings key 7, per patch). The mod wheel adds LFO 1 depth and is also a mod
 source. Aftertouch is a mod source too, and it's per voice: poly pressure (the Move's pads send it) moves only the
 voice playing that note; channel pressure moves them all. In channel mode (`CHAn`) each channel's bend, mod wheel,
-pressure and sustain pedal reach only the layer it plays; in the `8CH` and `nPE` modes each channel's bend, pressure
-and CC 74 reach only its voice (see Layers). The firmware follows MIDI clock
+pressure and sustain pedal reach only the layer it plays; in `8CH` each channel's bend, pressure and CC 74 reach
+only its voice, and in MPE each note's reach only that note (see [MPE](#mpe)). The firmware follows MIDI clock
 (Start, Stop, Continue, Song Position and Clock) for LFO sync.
 
 The 5-pin MIDI IN socket (from 0.7.6) takes the same notes, controllers, pressure, bend, program changes and clock,
@@ -140,7 +140,7 @@ web page's MIDI router).
 | 19 / 20 | Level A / B | 74 | Cutoff | 85-88, 89-90 + 102-103 | Env 3, Env 4 A / D / S / R |
 
 The display shows a controller's value as it shows its knob's, except while Settings, a save or MOD ASSIGN is using it.
-CC 74 also feeds the `Timbre` mod source, for routes. In the `8CH` and `nPE` modes it's Timbre only, per voice, and leaves the Cutoff knob alone: an MPE keyboard sends it for each note. Up to 0.9.3 CC 74 never reached cutoff, though this table said it did. If CC A or B is set to 74, it's that source and Timbre, and not the knob.
+CC 74 also feeds the `Timbre` mod source, for routes. In the `8CH` and `nPE` modes it's Timbre only, per voice (in MPE per note), and leaves the Cutoff knob alone: an MPE keyboard sends it for each note. Up to 0.9.3 CC 74 never reached cutoff, though this table said it did. If CC A or B is set to 74, it's that source and Timbre, and not the knob.
 
 **NRPN** (0.10.0) reaches every parameter in the table below, the buttons and settings included: CC 99 (the NRPN's
 MSB) says which layer, CC 98 (its LSB) which parameter, then CC 6 sends the value (and CC 38 its fine part). The layer:
@@ -148,8 +148,8 @@ MSB) says which layer, CC 98 (its LSB) which parameter, then CC 6 sends the valu
 parameter of the patch or both layers ignores it, and one layer 2 takes from layer 1 (linked) sets layer 1's, as its
 knob does. A knob takes CC 6 as a share of its travel (0-127, the top its end) and CC 6 with CC 38 as 14 bits (0-16383);
 a macro offset is centred at 64 (8192); the rest take CC 6 as their number, as listed, kept to their range, and ignore
-CC 38. CC 96 / 97 step the value up / down. An RPN (CC 101 / 100) deselects the NRPN, so an MPE keyboard's setup or a
-bend-range message changes nothing (the RPNs themselves aren't read). The CCs these use (6, 38, 96-101) are NRPN's even
+CC 38. CC 96 / 97 step the value up / down. An RPN (CC 101 / 100) deselects the NRPN; from 0.10.6 two RPNs are read,
+for MPE: the bend range and the zones (see [MPE](#mpe)), and the others change nothing. The CCs these use (6, 38, 96-101) are NRPN's even
 if CC A or B is set to one of them. The display shows a knob's value as the knob would, and the others' name for half
 a second, then their value (on / OFF for a button). The numbers are fixed from 0.10.0 on; `pro800 nrpn list` prints
 them, and `pro800 nrpn cutoff 8000 --layer 2` sends one. System-wide settings (MIDI channel, clock, CC A / B, pickup,
@@ -466,7 +466,7 @@ Settings → key 3 (`LAYr`) has six modes:
 | `StAC` | 4 each (7 + 1 with one layer mono), or as set below | Both layers on every note. A sequence on one layer's keys plays that layer while the other plays the keys: a pad with an arpeggio on top. |
 | `CHAn` | 4 each (7 + 1 with one layer mono), or as set below | MIDI channel 2 plays layer 2, every other channel layer 1. |
 | `8CH` | Layer 1, one voice per MIDI channel | Channels 1-8 each play one voice, mono, with their own pitch bend (the bend-range setting), pressure and CC 74. Channels 9-16 play nothing. For sequencers that drive eight mono lines. |
-| `nPE` | Layer 1, one voice per member channel | MPE, lower zone: channel 1 is the master (its bend, mod wheel, pressure and pedal reach every voice, its notes play polyphonically), channels 2-9 each play one voice with 48 semitones of bend, their own pressure and CC 74. The usual MPE controller default; the firmware doesn't read the RPNs that change it. |
+| `nPE` | Layer 1 on all 8 voices (with an upper zone too, 4 each, or as set below) | MPE: channel 1 is the master (its bend, mod wheel, pressure and pedal reach every voice, its notes play polyphonically), and each note on channels 2-16 takes a voice of its own with its own bend (48 semitones), pressure and CC 74. The zones and bend ranges follow what the controller sends. See [MPE](#mpe). |
 
 **Voices per layer** (0.9.0): on the `LAYr` page, Arp Up-Dn switches to `Lr.Uo`, how split, stack and channel
 mode share the eight voices: VALUE chooses `AUto` (4 + 4, or 7 + 1 with one layer mono or legato) or layer 1's
@@ -475,6 +475,58 @@ count, `1-7` … `7-1` (layer 1 - layer 2); Arp Up-Dn goes back. A stack of a 6-
 
 In both per-channel modes the mod matrix's `Timbre` source is that voice's CC 74, and `Aftertouch` its channel
 pressure, so a slide or a press shapes each note on its own.
+
+### MPE
+
+MPE (MIDI Polyphonic Expression) gives every note its own MIDI channel, so each finger's slide, pressure and
+up-and-down movement reaches only its own note. The LinnStrument, Roli Seaboard, Expressive E Osmose and Haken
+Continuum send it. With MPE playing (from 0.10.6):
+
+- **Notes take voices as they start.** Each note on a member channel takes a free voice, else the quietest released
+  one, else the oldest; whichever channel it comes on. A controller that rotates its notes over channels 2-16 (the
+  LinnStrument's default) plays all eight voices, and a ninth note takes the oldest voice. Two fingers on the same
+  pitch on different channels are two voices.
+- **Each note has its own** pitch bend, channel pressure (`Aftertouch` in the mod matrix) and CC 74 (`Timbre`). What
+  the channel sent just before the note is the note's from its start, as MPE controllers send it. After its key is
+  up, a note's release still follows its channel, until a new note starts on that channel.
+- **The master channel** (channel 1) reaches every note: its pitch bend (at the patch's bend range, Settings key 7),
+  mod wheel, pressure, CC 74 (for its own notes), sustain pedal and the knobs' CCs. Its notes play polyphonically.
+  On a member channel only CC 74 and the bend-range RPN count: its mod wheel, pedal and other CCs are ignored.
+- **The pedal** on the master holds the members' notes until it's let go.
+- **Per-voice expression glides** over about 4 ms to each new value, so a slide sent over the 5-pin socket in steps
+  of a few milliseconds doesn't sound stepped. A note's first values aren't glided.
+- **Zones** come from the controller's MPE configuration message (MCM, RPN 6). Until it sends one: a lower zone
+  with channel 1 the master and channels 2-16 the members. An MCM on channel 1 sets the lower zone's members (channels
+  2 up), on channel 16 the upper zone's (channel 16 the master, members 15 down). Both zones at once share 14
+  members; the upper zone then plays layer 2 and the lower layer 1, the voices shared as in split (4 + 4, or the
+  patch's `Lr.Uo`). A LinnStrument split in two MPE halves plays two sounds that way. Channels outside the zones play
+  nothing. An MCM releases every note and resets its zone's bend ranges.
+- **Bend ranges** (RPN 0): 48 semitones on the members until the controller sends its own; the master's is the
+  patch's bend range until the controller sends one for it. An MCM puts them back.
+- **MIDI out** with notes out set to `PLAY`: a note goes out on the channel it came in on.
+
+**MPE input** (system menu key 1, Arp Up-Dn: `nPE`; the web page's System tab; `pro800 set mpe`) says when MPE plays.
+It's system-wide, stored about a second after a change:
+
+| Value | What plays |
+|---|---|
+| `Auto` (default) | A patch set to `nPE` plays MPE, and so does every patch once a controller sends an MCM with members, until it sends one with none or the synth is switched off. An MPE controller sends the MCM when its MPE is turned on: if the synth was switched on after the controller, turn the controller's MPE off and on again, or set MPE input to `on`. |
+| `on` | Every patch plays MPE. |
+| `PAtC` | Only a patch set to `nPE`; an MCM still sets the zones, but switches nothing on. |
+
+While MPE input plays MPE, the patch keeps its own layer mode (`LAYr` and the web page show it, and a save stores
+it); it's back as soon as MPE input stops. MPE plays layer 1 (and layer 2 with two zones), so a split or stack patch
+plays its layer 1. When an MCM switches MPE on, the display shows `nPE` for a second.
+
+With the MIDI channel set to N instead of `ALL`, the lower zone's master is channel N and its members the channels after
+it. The upper zone's master is always the last channel, so it needs `ALL` or 1.
+
+**A LinnStrument** has no USB host, and nor does the PRO-800, so they connect through the 5-pin sockets: on the
+LinnStrument, Global Settings, MIDI I/O: MIDI jacks, then a MIDI cable from its MIDI OUT to the synth's MIDI IN. In
+its Per-Split Settings turn on MPE: it sends the MCM, and the synth plays MPE with any patch (MPE input `Auto`). Its
+defaults (channel 1 the master, 2-16 the members, 48 semitones of bend, Y as CC 74, Z as channel pressure) are the
+synth's. Then route the expression in the mod matrix (P58 "MPE Glide" is an example): `Aftertouch` → VCA or cutoff
+for pressure, `Timbre` → cutoff for the slide up the key. The init sound's routes are velocity's only.
 
 Seq 1 / Seq 2 choose the layer the knobs edit (`L  1` / `L  2`).
 
@@ -1085,7 +1137,7 @@ Shift + 1-9 goes to a page of the settings menu instead.
 
 | Key | Page | Values |
 |---|---|---|
-| 1 | `CHnL`: the MIDI channel it listens on (also Shift + NOISE) | `ALL`, 1-16 |
+| 1 | `CHnL`: the MIDI channel it listens on (also Shift + NOISE). Arp Up-Dn: `nPE`, MPE input (see [MPE](#mpe)) | `ALL`, 1-16; `Auto`, `on`, `PAtC` |
 | 2 | `P.UP`: knob pickup (also Shift + PMOD FIL ENV) | `on`, `OFF` |
 | 3 | `CC.A`: CC A's controller (also Shift + A LEVEL) | 1-127 (default 11) |
 | 4 | `CC.b`: CC B's controller (also Shift + B LEVEL) | 1-127 (default 2) |
