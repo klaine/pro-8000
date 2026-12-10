@@ -3140,8 +3140,38 @@ Done:
   storage, notes out). `test_pro800.py`: `set mpe`, the settings count 111. Firmware 112.6 kB (was 109.9).
 
 Not done or not known:
-- Not tried with a LinnStrument or on the synth. Whether the LinnStrument sends the MCM at its own power-up isn't known
-  here; MANUAL says to toggle its MPE, or set MPE input to on.
+- Not tried with a LinnStrument. Whether it sends the MCM at its own power-up isn't known here; MANUAL says to toggle its
+  MPE, or set MPE input to on.
 - The upper zone's master is the last channel as `listen_channel()` counts, so with the MIDI channel set past 1 there
   is none.
 - The 4 ms glide is a guess at the LinnStrument's DIN rate; listen before changing it.
+
+### On the synth (2026-12-10, a second machine)
+
+This synth ran stock 1.4.6. Backed up first into `backup/2026-12-10-stock-1.4.6/` (the stock `backup`: 100 patches,
+0 failed; then, under PRO-8000, `eeprom-stock.bin`, read twice and identical, header `A5 16 61 00`). No stock `.syx` on
+this Mac (SynthTribe isn't installed): going back needs it downloaded first. `install` of 0.10.6: `03 31`, 538 messages,
+`01 00 00`, then no answer within the tool's 75 s (the port came back a little later; `firmware 0.10.6`, no fault).
+`format --yes`; `tune` (24 of 24); `check` on the init sound: oscillators within 3.6 cents from note 48 up (note 36's
+octave misread on two). In panel mode `check` read osc A at one pitch: FREQ A 95 with Sync and poly-mod on, as line 393 says.
+
+No audio input here (no Move; the H9000's first input was silent), so pitch came from the comparator (`measure_once`, 32
+periods), one voice sounding at a time, on P128's init sound, through `pro800.py`'s connection
+(`scratchpad/mpe_hw.py`, not kept). 12 of 12:
+
+| Check | Read |
+|---|---|
+| channel 13's note, bend +12 at 48 | +1200.1 cents |
+| channel 2's note after channel 13's bend | +1.2 |
+| bend before the note, +7 | +699.4 |
+| RPN 0 on a member: 24, full bend | +2399.4 |
+| another member's RPN 0: 12.50, on the note playing | +1250.2 |
+| RPN 0 on the master: 7, full bend | +700.4 |
+| notes on channels 10-16 and 2: 8 gated; a ninth: 8 | yes |
+| MCM 3: channel 6 nothing, channel 4 one voice | yes |
+| two zones (7 + 7): lower on voice 3, upper on voice 5 | yes |
+| MCM 0 in auto: the patch's mode, channel 3's bend on channel 2's note | +200.9 |
+| master pedal holds a member's note, lets it go | yes |
+
+`set mpe on` / `auto` read back; the patch's `layers` stayed `off`. `timing` idle: pass 1161 µs (1239 over a second; 0.10.5
+had 1206), longest 4205 µs right after a settings write. Not measured: level (pressure → VCA), the glide, the panel page.
