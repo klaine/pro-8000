@@ -504,7 +504,7 @@
         <tr><td><kbd>Preset</kbd></td><td>Preset mode (a patch loaded) ↔ manual mode (the whole panel live; the display shows <code class="lcd">PAnL</code>)</td></tr>
         <tr><td><kbd>Rec</kbd></td><td>Save: it blinks, pick a slot, <kbd>Rec</kbd> again <code class="lcd">donE</code></td></tr>
         <tr><td><kbd>Perf</kbd></td><td>Hold (0.6 s): the init sound (one saw, filter open, velocity → VCA 70 and → cutoff 20)<span data-needs="initPatch">, or your init patch <code class="lcd">InIt.</code>; a tap only says <code class="lcd">HoLd</code></span></td></tr>
-        <tr><td><kbd>Settings</kbd></td><td>The settings menu <code class="lcd">SEt</code> (keys 0-9 below)<span data-needs="initPatch">. Held, or Shift + Settings: the system menu <code class="lcd">SYS</code> (LED blinking): 1 <code class="lcd">CHnL</code>, 2 <code class="lcd">P.UP</code>, 3 <code class="lcd">CC.A</code>, 4 <code class="lcd">CC.b</code>, 5 <code class="lcd">CLoC</code>, 6 <code class="lcd">tEnP</code>, 7 <code class="lcd">InIt</code> (your init patch)<span data-needs="midiOut">, 8 <code class="lcd">dIn</code> MIDI out (Arp Up-Dn: <code class="lcd">nOtE</code> <code class="lcd">CH.ou</code> <code class="lcd">CL.ou</code> <code class="lcd">Pt.CC</code> <code class="lcd">PC.ou</code>)</span><span data-needs="displayHold">, 9 <code class="lcd">diSP</code> how long an edit stays on the display, 0 <code class="lcd">bEAt</code> the beat LED</span>; Shift + <kbd>VALUE</kbd> moves ten</span></td></tr>
+        <tr><td><kbd>Settings</kbd></td><td>The settings menu <code class="lcd">SEt</code> (keys 0-9 below)<span data-needs="initPatch">. Held, or Shift + Settings: the system menu <code class="lcd">SYS</code> (LED blinking): 1 <code class="lcd">CHnL</code><span data-needs="mpe"> (Arp Up-Dn: <code class="lcd">nPE</code> MPE input)</span>, 2 <code class="lcd">P.UP</code>, 3 <code class="lcd">CC.A</code>, 4 <code class="lcd">CC.b</code>, 5 <code class="lcd">CLoC</code>, 6 <code class="lcd">tEnP</code>, 7 <code class="lcd">InIt</code> (your init patch)<span data-needs="midiOut">, 8 <code class="lcd">dIn</code> MIDI out (Arp Up-Dn: <code class="lcd">nOtE</code> <code class="lcd">CH.ou</code> <code class="lcd">CL.ou</code> <code class="lcd">Pt.CC</code> <code class="lcd">PC.ou</code>)</span><span data-needs="displayHold">, 9 <code class="lcd">diSP</code> how long an edit stays on the display, 0 <code class="lcd">bEAt</code> the beat LED</span>; Shift + <kbd>VALUE</kbd> moves ten</span></td></tr>
         <tr><td><kbd>Tune</kbd></td><td>Autotune, about 25 s, silent <code class="lcd">tUnE</code></td></tr>
       </table>
     </section>
@@ -531,7 +531,7 @@
     <section class="cs">
       <h3>Layers</h3>
       <ol>
-        <li><kbd>Settings</kbd> <kbd>3</kbd> <code class="lcd">LAYr</code>, <kbd>VALUE</kbd>: <code class="lcd">OFF</code> <code class="lcd">SPLt</code> <code class="lcd">StAC</code> <code class="lcd">CHAn</code> (MIDI channel 2 = layer 2) <code class="lcd">8CH</code> (a voice per channel 1-8) <code class="lcd">nPE</code> (MPE: channel 1 master, 2-9 a voice each).</li>
+        <li><kbd>Settings</kbd> <kbd>3</kbd> <code class="lcd">LAYr</code>, <kbd>VALUE</kbd>: <code class="lcd">OFF</code> <code class="lcd">SPLt</code> <code class="lcd">StAC</code> <code class="lcd">CHAn</code> (MIDI channel 2 = layer 2) <code class="lcd">8CH</code> (a voice per channel 1-8) <code class="lcd">nPE</code> (MPE: channel 1 master, each note on 2-16 a voice of its own; the zones and bend ranges as the controller sends them)<span data-needs="mpe">. Every patch plays MPE with the system menu's key 1, Arp Up-Dn: <code class="lcd">nPE</code> <code class="lcd">Auto</code> (when the controller says so) / <code class="lcd">on</code> / <code class="lcd">PAtC</code> (only a patch set to it)</span>.</li>
         <li>Voices per layer: on that page <kbd>Arp Up-Dn</kbd> <code class="lcd">Lr.Uo</code>, <kbd>VALUE</kbd>: <code class="lcd">AUto</code> (4 + 4, 7 + 1 with one layer mono) or <code class="lcd">1-7</code> … <code class="lcd">7-1</code> (layer 1 - layer 2).</li>
         <li>Split point: <kbd>Settings</kbd> <kbd>4</kbd>, then <kbd>VALUE</kbd> or play the note.</li>
         <li><kbd>Seq 1</kbd> / <kbd>Seq 2</kbd> choose the layer you edit.</li>
@@ -632,7 +632,7 @@
     <section class="cs">
       <h3>MIDI</h3>
       <ul>
-        <li>USB MIDI or the 5-pin MIDI IN, on any channel (SysEx over USB only)<span data-needs="midiChannel">, or the one set with <kbd>Shift</kbd> + NOISE <code class="lcd">CHnL</code> (<code class="lcd">ALL</code>, 1-16; in <code class="lcd">CHAn</code> <code class="lcd">8CH</code> <code class="lcd">nPE</code> the first of their channels)</span>. MIDI clock drives sync; Start lines up the bar, Continue picks up at Song Position. Or the internal clock (tap Sync Clock) or the SYNC IN jack: Shift + Sync Clock picks the source.</li>
+        <li>USB MIDI or the 5-pin MIDI IN, on any channel (SysEx over USB only)<span data-needs="midiChannel">, or the one set with <kbd>Shift</kbd> + NOISE <code class="lcd">CHnL</code> (<code class="lcd">ALL</code>, 1-16; in <code class="lcd">CHAn</code> <code class="lcd">8CH</code> <code class="lcd">nPE</code> the first of their channels; MPE's upper zone needs <code class="lcd">ALL</code> or 1)</span>. MIDI clock drives sync; Start lines up the bar, Continue picks up at Song Position. Or the internal clock (tap Sync Clock) or the SYNC IN jack: Shift + Sync Clock picks the source.</li>
         <li>Sustain (CC 64), pitch bend (range: <kbd>Settings</kbd> <kbd>7</kbd>), mod wheel, poly and channel aftertouch; in channel mode each channel's reach only its layer.</li>
         <li>Program change 0-127 picks patch 1-128; bank select is ignored.</li>
         <li>CCs: 74 cutoff (Timbre alone in 8CH and MPE), 71 resonance, 5 glide, 14 / 15 FREQ A / B, 16 FINE, 17 / 18 PW, 19 / 20 levels, 21 noise, 22 filter env amount, 23-26 filter ADSR, 73 / 75 / 70 / 72 amp A / D / S / R, 76 / 77 LFO 1, 27 / 28 LFO 2, 29 / 30 poly-mod, 31 tune, 85-90 + 102-103 Env 3 / 4.</li>
@@ -1394,6 +1394,7 @@ const FEATURES = {
   midiOut: ["midiSocket", "MIDI out: the THRU socket, notes, clock and knobs"],
   displayHold: ["displayHold", "how long an edit stays on the display, and a quiet beat LED"],
   driftSource: ["displayHold", "Drift as a mod source"], // 0.10.5, as the display hold
+  mpe: ["mpe", "MPE input for every patch, MPE zones and bend ranges from the controller, channels 2-16"],
 };
 const feature = name => !settings || settings[FEATURES[name][0]] !== undefined;
 const missingFeatures = () => Object.keys(FEATURES).filter(f => !feature(f)).map(f => FEATURES[f][1]);
@@ -2048,8 +2049,17 @@ function oscTuneRow(...selects) {
 function midiChannelSelect() {
   const el = settingSelect("MIDI channel", ["All", ...Array.from({ length: 16 }, (_, k) => `${k + 1}`)],
     () => settings && settings.midiChannel, v => { setSetting(SET_ID.midiChannel, v); followChannel(v); },
-    "the channel the synth plays from (system-wide; on the synth: Shift + NOISE). In the layer modes that play by channel it's the first of theirs: by channel N and N+1, a voice per channel N to N+7, MPE N (master) to N+8");
+    "the channel the synth plays from (system-wide; on the synth: Shift + NOISE). In the layer modes that play by channel it's the first of theirs: by channel N and N+1, a voice per channel N to N+7, MPE N (master) and up");
   el.dataset.needs = "midiChannel";
+  return el;
+}
+
+// MPE input (system-wide; 0.10.6): whether every patch plays MPE, or an MCM from the controller turns it on
+function mpeSelect() {
+  const el = settingSelect("MPE input", ["Auto: on when the controller says (MCM)", "On: every patch plays MPE", "The patch's layer mode only"],
+    () => settings && settings.mpe, v => setSetting(SET_ID.mpe, v),
+    "system-wide; on the synth: the system menu's key 1, then Arp Up-Dn (nPE). On, or in auto once an MPE controller has sent its zone (MCM), every patch plays MPE on layer 1 (the upper zone on layer 2), whatever its Layers say; the patch keeps its own");
+  el.dataset.needs = "mpe";
   return el;
 }
 
@@ -3405,7 +3415,7 @@ function buildPanel() {
     lfoSection(0), lfoSection(1),
     collapsible(sec("voice", "Voice",
       settingSelect("Layers", ["Off: one sound, 8 voices", "Split", "Stack", "By MIDI channel (ch 2 = layer 2)",
-          "A voice per MIDI channel (ch 1-8), each with its own bend, pressure and CC 74", "MPE (ch 1 master, ch 2-9 a voice each, 48 semitones of bend)"],
+          "A voice per MIDI channel (ch 1-8), each with its own bend, pressure and CC 74", "MPE (ch 1 master, ch 2-16 members: each note its own bend, pressure and CC 74)"],
         () => settings && settings.layers, v => setSetting(SET_ID.layers, v)),
       settingSelect("Voices", ["Automatic: 4 + 4, or 7 + 1 with one layer mono", ...[1, 2, 3, 4, 5, 6, 7].map(n => `${n} + ${8 - n}`)],
         () => settings && settings.layerVoices, v => setSetting(SET_ID.layerVoices, v),
@@ -3434,7 +3444,7 @@ function buildPanel() {
             v => v && setSetting(SET_ID.ccA, v), "the controller the mod source CC A follows (system-wide; 11 = expression)"),
         settingSelect("CC B source", Array.from({ length: 128 }, (_, n) => n ? `CC ${n}` : "—"), () => settings && settings.ccB,
             v => v && setSetting(SET_ID.ccB, v), "the controller the mod source CC B follows (system-wide; 2 = breath)"),
-        midiChannelSelect()),
+        midiChannelSelect(), mpeSelect()),
       row(driftKnob(),
         settingSelect("Scale", SCALES, () => settings && settings.scale, v => setSetting(SET_ID.scale, v),
           "snap pitch (with its modulation) to a scale: random and LFO pitch modulation play melodies"),

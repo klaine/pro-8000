@@ -342,7 +342,7 @@
   <div class="prose">
     <p>Velocity, aftertouch, a random value and the note's position are all <em>per voice</em> sources. A route can be set to Both on the web page, in the two-layer modes, so one route with one depth plays on both layers' notes (it adds to the other layer's own routes, and the init sound has its velocity routes on each layer, so take the other layer's off first for one shared response). That's what lets a single route make every note of a chord different.</p>
     <p><strong>Poly aftertouch</strong> is the standout. A controller that sends per-note pressure (the Ableton Move's pads do) moves only the voice playing that note. Route aftertouch to cutoff and one finger can lean into a single note of a chord and open just that note's filter. Channel pressure still works too and moves all voices; each voice uses whichever is larger.</p>
-    <p>Two layer modes go further. <strong>MPE</strong> gives every note its own MIDI channel, so each has its own pitch bend (48 semitones), its own pressure and its own slide (CC 74, the <span class="led">tInb</span> source) from an MPE controller. <strong>8CH</strong> gives eight mono lines, one per channel, each with its own bend and pressure, for a sequencer that drives them.</p>
+    <p>Two layer modes go further. <strong>MPE</strong> gives every note its own MIDI channel, so each has its own pitch bend (48 semitones, or the range the controller sends), its own pressure and its own slide (CC 74, the <span class="led">tInb</span> source) from an MPE controller such as a LinnStrument, on as many member channels as it uses. With MPE input on, or once the controller sends its MPE setup, every patch plays MPE (system menu key 1, then Arp Up-Dn: <span class="led">nPE</span>). <strong>8CH</strong> gives eight mono lines, one per channel, each with its own bend and pressure, for a sequencer that drives them.</p>
     <p><strong>Release velocity</strong> (<span class="led">rVEL</span>, 0.10.0; key 4 pressed twice in MOD ASSIGN) is how fast a key came up, 0 to 1, from keyboards that send it. Its routes do nothing while the key is down and act from the moment it comes up, so it shapes only the end of a note: into the amp and filter release with negative depths, a quick lift cuts the tail short and dark and a slow one lets it ring (P80 Lift Tail). A keyboard without it sends the same lift every time, so the route then does the same each time.</p>
     <p><strong>Drift</strong> (<span class="led">drFt</span>, 0.10.5; VALUE scrolls to it next to random) is a slow random wander, every voice its own: a new target every 0.4 to 2 seconds, glided to. It is the motion the Drift setting gives the pitch and cutoff, but as a source it runs whatever Drift is set to and can go anywhere: a few points into the cutoff or a pulse width for an old poly's unsteadiness, more into a level or an LFO rate for something that never plays a note the same way twice. The LFOs' <span class="led">drFt</span> shape wanders too, but once for the layer; this one differs on every voice, and leaves both LFOs free.</p>
   </div>
@@ -629,7 +629,7 @@ function hashRand(run, n) { var x = Math.sin(run * 127.1 + n * 311.7) * 43758.54
     stack: "<b>StAC:</b> every key plays both layers, one voice from each, so four-note chords of a two-part sound. Tune the layers an octave apart, give them different envelopes, or let one layer move per voice while the other holds still. With a sequence on one layer's keys, that layer plays the sequence and the other plays the keys: a pad with an arpeggio on top.",
     channel: "<b>CHAn:</b> the MIDI channel decides. Channel 2 plays layer 2, every other channel layer 1. Two Move or DAW tracks play two different parts on one synth; each channel's bend, wheel, pressure and pedal reach only its layer.",
     "8ch": "<b>8CH:</b> one sound, and MIDI channels 1–8 each own one voice, mono, with their own pitch bend, pressure and CC 74. For sequencers that drive eight lines. With the voice-number source the channels can even sound different: P57 in the bank grades from a dark sliding bass on channel 1 to a bright pluck on channel 8.",
-    mpe: "<b>nPE:</b> MPE, lower zone. Channel 1 is the master (its bend, wheel, pressure and pedal reach every voice), channels 2–9 each play one voice with 48 semitones of bend, their own pressure and their own CC 74 slide: every note bends, swells and brightens on its own."
+    mpe: "<b>nPE:</b> MPE. Channel 1 is the master (its bend, wheel, pressure and pedal reach every voice); each note on channels 2–16 takes a free voice as it starts, with its own bend (48 semitones, or what the controller sets), its own pressure and its own CC 74 slide: every note bends, swells and brightens on its own. The zones follow the controller's MPE setup, an upper zone playing layer 2; with MPE input on (system menu key 1), every patch plays this way."
   };
   var white = [0, 2, 4, 5, 7, 9, 11], ww = 840 / 29, keys = [], x = 20;
   for (var n = 36; n <= 84; n++) {
@@ -646,7 +646,7 @@ function hashRand(run, n) { var x = Math.sin(run * 127.1 + n * 311.7) * 43758.54
     } else if (mode === "8ch") {
       S("text", { x: 20, y: 22, class: "t-sm", text: "Channels 1–8 each play one voice, mono · channels 9–16 play nothing" }, svg);
     } else if (mode === "mpe") {
-      S("text", { x: 20, y: 22, class: "t-sm", text: "Channel 1 is the master · channels 2–9 each play one voice, with 48 semitones of bend" }, svg);
+      S("text", { x: 20, y: 22, class: "t-sm", text: "Channel 1 is the master · each note on channels 2–16 takes a voice, with its own bend" }, svg);
     } else if (mode === "split") {
       S("text", { x: 20, y: 22, class: "t-sm", text: "split note: C4" }, svg);
     }
@@ -669,9 +669,9 @@ function hashRand(run, n) { var x = Math.sin(run * 127.1 + n * 311.7) * 43758.54
       var l2 = mode === "off" || perChannel ? 1 : v < 4 ? 1 : 2, vx = 20 + v * 106;
       S("rect", { x: vx, y: 178, width: 98, height: 40, rx: 8, class: l2 === 1 ? "box-dig" : "box-acc" }, svg);
       S("text", { x: vx + 49, y: perChannel ? 196 : 203, class: "t-sm t-b", "text-anchor": "middle", text: "voice " + (v + 1) }, svg);
-      if (perChannel) S("text", { x: vx + 49, y: 212, class: "t-xs", "text-anchor": "middle", text: "MIDI ch " + (v + (mode === "mpe" ? 2 : 1)) }, svg);
+      if (perChannel) S("text", { x: vx + 49, y: 212, class: "t-xs", "text-anchor": "middle", text: mode === "mpe" ? "a note's channel" : "MIDI ch " + (v + 1) }, svg);
     }
-    S("text", { x: 20, y: 172, class: "t-xs", text: mode === "off" ? "all eight voices on layer 1" : perChannel ? "one sound (layer 1), a voice per MIDI channel" : "voices 1–4: layer 1 · voices 5–8: layer 2" }, svg);
+    S("text", { x: 20, y: 172, class: "t-xs", text: mode === "off" ? "all eight voices on layer 1" : mode === "mpe" ? "one sound (layer 1), a voice per note, on whichever member channel it comes" : perChannel ? "one sound (layer 1), a voice per MIDI channel" : "voices 1–4: layer 1 · voices 5–8: layer 2" }, svg);
     desc.innerHTML = DESC[mode];
   }
   segmented(document.getElementById("lay-mode"), draw);

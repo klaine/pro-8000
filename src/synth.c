@@ -78,7 +78,9 @@
 #define PW_CV_BOTTOM          0.0517f
 #define PW_CV_RANGE           0.7833f
 #define DETUNE_DEFAULT        14    // unison: cents between the outermost voices, when the patch doesn't set it
-#define MPE_BEND_SEMITONES    48.0f // an MPE member channel's bend range (the MPE default; RPNs aren't parsed)
+#define MPE_MEMBER_CENTS      4800  // an MPE zone's member bend range until RPN 0 sets it (the MPE default)
+#define MPE_ZONE_DEFAULT      15    // members of the lower zone until an MCM says (channels 2-16, LinnStrument's default)
+#define EXPRESSION_SMOOTH_S   0.004f // per-voice bend, pressure and timbre glide to each new value (DIN's steps)
 #define POT_SMOOTHING_S       0.01f  // CUTOFF and NOISE, read every pass
 #define MUX_SCAN_S            0.032f // the other pots, read every 32 ms (controls.c): each reading is glided to
 #define PICKUP_WINDOW         0.015f // a knob this close to the stored value picks it up, once it's been turned:
@@ -174,6 +176,12 @@ typedef struct {
     float lfo_age, lfo_gain[2];    // seconds since the note started (up to LFO_AGE_MAX), and each LFO's delay / fade gain for it now
     float bend;                    // per-voice pitch bend, -1..1 (the per-channel layer modes)
     float timbre;                  // CC 74, 0..1 (a mod source)
+    float bend_now, pressure_now, timbre_now; // bend, pressure and timbre as the voice plays them: glided (voice_slow())
+    float bend_scale;              // MPE: semitones at full bend, its zone's member range as the note began or RPN 0 set it
+    int8_t mpe_channel;            // MPE: the member channel the voice follows (-1: none), kept through its release until
+                                   // the channel's next note
+    uint8_t pedal_held;            // MPE: its key is up and the master's pedal holds it
+    int8_t played_channel;         // MPE: the member channel its note came on (-1: a master's), for notes out
     float macro[2];                // the macros' values for this voice, -1..1 (routes into DEST_MACRO1 / 2)
     float arp_position;            // SRC_ARP_NOTE, as the note began
     // Envelope stage routes, from the last pass: rate multipliers (attack, decay, release) and a sustain offset per
@@ -272,7 +280,17 @@ static int8_t route_fine[LAYERS][ROUTES];  // each route's tenths on its depth (
 static uint16_t route_waiting[LAYERS];
 static uint32_t route_zero_at[LAYERS][ROUTES];
 
-static layer_mode_t layer_mode = LAYER_OFF;
+static layer_mode_t layer_mode = LAYER_OFF;       // the mode playing: the patch's, or MPE while mpe_input
+static layer_mode_t patch_layer_mode = LAYER_OFF; // the patch's own, as it's shown and stored
+static int mpe_input;                             // every patch plays MPE (main.c: the system setting or an MCM)
+// MPE's zones (synth.h): members per zone (lower, upper; both 0 until an MCM, which plays as the default lower zone),
+// each zone's member bend range and master bend range in cents (-1: the patch's bend range), and each channel's last
+// bend (-1..1), pressure and timbre (0..1), which a note starting on it takes
+static uint8_t mpe_members[2];
+static int mpe_member_cents[2] = {MPE_MEMBER_CENTS, MPE_MEMBER_CENTS}, mpe_master_cents[2] = {-1, -1};
+static float chan_bend[16], chan_pressure[16], chan_timbre[16];
+static float layer_timbre[LAYERS]; // a channel's CC 74 for the layers it plays (synth_timbre()): notes start with it
+static int8_t next_mpe_channel = -1; // the member channel the note gate_on() starts comes on (synth_mpe_note_on())
 static int split_note = 60;
 
 // unison: held notes per layer, the last one sounds
@@ -314,14 +332,17 @@ void synth_init(void)
     for (int v = 0; v < VOICE_COUNT; v++) {
         voices[v] = (voice_t){0};
         voices[v].pitch = 60;
+        voices[v].mpe_channel = voices[v].played_channel = -1;
     }
     held_count[0] = held_count[1] = 0;
 }
 
 // --- layers ---
 
-// Layer 1 has every voice: layers off, and the per-channel modes
-static int one_layer(void) { return layer_mode == LAYER_OFF || layer_mode >= LAYER_VOICE_PER_CHANNEL; }
+// MPE with both zones: the lower plays layer 1, the upper layer 2
+static int mpe_two_zones(void) { return layer_mode == LAYER_MPE && mpe_members[0] && mpe_members[1]; }
+// Layer 1 has every voice: layers off, and the per-channel modes but MPE's two zones
+static int one_layer(void) { return layer_mode == LAYER_OFF || (layer_mode >= LAYER_VOICE_PER_CHANNEL && !mpe_two_zones()); }
 static int per_channel(void) { return layer_mode >= LAYER_VOICE_PER_CHANNEL; }
 
 // Layer 1's share of the voices in the two-layer modes: as the patch sets it (1-7), or automatically 4 + 4, or 7 + 1
@@ -334,6 +355,8 @@ static int voice_split(void)
 {
     if (layer1_voices)
         return layer1_voices;
+    if (per_channel()) // MPE's two zones: their master notes play poly, whatever the voice modes
+        return VOICE_COUNT / 2;
     int m1 = lone_mono(0), m2 = lone_mono(1);
     return m1 == m2 ? VOICE_COUNT / 2 : m1 ? 1 : VOICE_COUNT - 1;
 }
@@ -367,12 +390,28 @@ static float lfo_read(int layer, int w, int voice)
 
 layer_mode_t synth_layer_mode(void) { return layer_mode; }
 
-void synth_set_layer_mode(layer_mode_t mode)
+layer_mode_t synth_patch_layer_mode(void) { return patch_layer_mode; }
+
+// The mode in force: MPE while mpe_input, else the patch's. A change releases every note (the voices' layers change).
+static void apply_layer_mode(void)
 {
+    layer_mode_t mode = mpe_input ? LAYER_MPE : patch_layer_mode;
     if (mode == layer_mode)
         return;
     synth_all_off();
     layer_mode = mode;
+}
+
+void synth_set_layer_mode(layer_mode_t mode)
+{
+    patch_layer_mode = mode;
+    apply_layer_mode();
+}
+
+void synth_set_mpe_input(int on)
+{
+    mpe_input = on != 0;
+    apply_layer_mode();
 }
 
 int synth_split_note(void) { return split_note; }
@@ -1044,7 +1083,8 @@ void synth_apply_patch(const patch_t *patch)
     for (int l = 0; l < LAYERS; l++)
         for (int k = 0; k < 2; k++)
             macro_offset[l][k] = patch->macro_offset[l][k] < -99 ? -99 : patch->macro_offset[l][k] > 99 ? 99 : patch->macro_offset[l][k];
-    layer_mode = patch->layer_mode < LAYER_MODE_COUNT ? (layer_mode_t)patch->layer_mode : LAYER_OFF;
+    patch_layer_mode = patch->layer_mode < LAYER_MODE_COUNT ? (layer_mode_t)patch->layer_mode : LAYER_OFF;
+    layer_mode = mpe_input ? LAYER_MPE : patch_layer_mode;
     layer1_voices = patch->layer_voices < VOICE_COUNT ? patch->layer_voices : 0;
     layer_link = patch->layer_link & LINK_ALL;
     lfo_restart_keys = patch->lfo_restart_keys != 0;
@@ -1132,7 +1172,7 @@ void synth_capture_patch(patch_t *patch)
     for (int l = 0; l < LAYERS; l++)
         for (int k = 0; k < 2; k++)
             patch->macro_offset[l][k] = macro_offset[l][k];
-    patch->layer_mode = (uint8_t)layer_mode;
+    patch->layer_mode = (uint8_t)patch_layer_mode;
     patch->layer_voices = (uint8_t)layer1_voices;
     patch->layer_link = layer_link;
     patch->lfo_restart_keys = lfo_restart_keys;
@@ -1175,11 +1215,14 @@ void synth_manual(void)
 // voices, by each stack's first voice (its voices play together); the voices left over don't play.
 static int allocate(int layer, uint8_t key, int slot, int size)
 {
-    int first, end, best = -1;
+    int first, end, best = -1, member = !size; // size 0: an MPE member's note, which takes no other note's voice by key
+    if (member)
+        size = 1;
     layer_voices(layer, &first, &end);
     end -= (end - first) % size;
-    for (int v = first; v < end; v += size)
-        if (voices[v].key == key && voices[v].slot == slot && (voices[v].gate || voices[v].amp.stage != ENV_IDLE))
+    for (int v = first; v < end && !member; v += size)
+        if (voices[v].key == key && voices[v].slot == slot && voices[v].mpe_channel < 0
+            && (voices[v].gate || voices[v].amp.stage != ENV_IDLE))
             return v;
     for (int pass = 0; pass < 3 && best < 0; pass++)
         for (int v = first; v < end; v += size) {
@@ -1240,6 +1283,7 @@ static void gate_on(voice_t *x, uint8_t note, uint8_t velocity, int retrigger)
     int was_silent = x->amp.stage == ENV_IDLE;
     if (x->gate)
         voice_note_out(x, x->note, 0, 64); // the note it played ends, out at least
+    x->mpe_channel = x->played_channel = next_mpe_channel; // (before its note goes out, on that channel)
     voice_note_out(x, note, 1, velocity);
     x->note = note;
     x->key = note;
@@ -1250,6 +1294,14 @@ static void gate_on(voice_t *x, uint8_t note, uint8_t velocity, int retrigger)
     x->started = ++allocations;
     x->random = random_signed();
     x->pressure = 0;
+    x->pedal_held = 0;
+    if (layer_mode == LAYER_MPE) { // a master's note: none of a member note's bend or timbre left on its voice
+        x->bend = 0;
+        x->timbre = layer_timbre[layer_of((int)(x - voices))];
+    }
+    x->bend_now = x->bend; // a new note starts where its expression is, without gliding from the last note's
+    x->pressure_now = x->pressure;
+    x->timbre_now = x->timbre;
     x->arp_position = arp_position;
     if (was_silent)
         x->pitch = note; // glide only from a sounding note
@@ -1290,6 +1342,7 @@ static void gate_off(voice_t *x, int key_up)
     if (x->gate)
         voice_note_out(x, x->note, 0, x->release_velocity);
     x->gate = 0;
+    x->pedal_held = 0;
     int up = key_up ? key_up_envs(layer_of((int)(x - voices))) : 0;
     env_t *envs[] = {&x->amp, &x->filter, &x->env3, &x->env4};
     for (int i = 0; i < 4; i++)
@@ -1309,7 +1362,7 @@ static void gate_off(voice_t *x, int key_up)
 // --- chord memory (#36) ---
 
 static int chord_on(int layer) { return unison && chord[layer][0] && !per_channel(); }
-static int unison_on(int layer) { return unison && !chord_on(layer); } // the unison stack, where no chord replaces it
+static int unison_on(int layer) { return unison && !chord_on(layer) && !per_channel(); } // the unison stack, where no chord replaces it
 
 // The layer's chord's notes (the key and its intervals), as far as the layer has voices
 static int chord_count(int layer)
@@ -1471,7 +1524,8 @@ static int stacked(int layer)
 }
 
 // Mono, legato and unison with one stack play one line: the held note the priority picks
-static int mono(int layer) { return voice_mode[layer] != VOICE_POLY || (unison_on(layer) && !stacked(layer)); }
+// (MPE's master notes play poly whatever the voice mode: a mono line would take the members' voices)
+static int mono(int layer) { return !per_channel() && (voice_mode[layer] != VOICE_POLY || (unison_on(layer) && !stacked(layer))); }
 
 static uint8_t priority_note(int layer)
 {
@@ -1574,6 +1628,7 @@ void synth_lfos_key(int layers, int busy)
 int synth_key_layers(uint8_t note, int channel)
 {
     switch (layer_mode) {
+    case LAYER_MPE: return synth_channel_layers(channel);
     case LAYER_SPLIT: return note < split_note ? 1 : 2;
     case LAYER_STACK: return 3;
     case LAYER_CHANNEL: return channel == 1 ? 2 : 1;
@@ -1594,14 +1649,19 @@ void synth_note_on(uint8_t note, uint8_t velocity, int channel)
     synth_note_on_layers(note, velocity, synth_key_layers(note, channel));
 }
 
-int synth_channel_layers(int channel) { return layer_mode != LAYER_CHANNEL ? 3 : channel == 1 ? 2 : 1; }
+int synth_channel_layers(int channel)
+{
+    if (layer_mode == LAYER_MPE) { // a zone's channels play its layer; a channel outside the zones, nothing
+        int role = synth_mpe_role(channel);
+        return role == MPE_NONE ? 0 : role >= MPE_UPPER_MASTER && mpe_two_zones() ? 2 : 1;
+    }
+    return layer_mode != LAYER_CHANNEL ? 3 : channel == 1 ? 2 : 1;
+}
 
 int synth_channel_voice(int channel)
 {
     if (layer_mode == LAYER_VOICE_PER_CHANNEL)
         return channel < VOICE_COUNT ? channel : -1;
-    if (layer_mode == LAYER_MPE)
-        return channel >= 1 && channel <= VOICE_COUNT ? channel - 1 : -1;
     return -1;
 }
 
@@ -1706,6 +1766,8 @@ void synth_copy_layer(int from, int to)
 
 int synth_channel_plays(int channel)
 {
+    if (layer_mode == LAYER_MPE)
+        return synth_mpe_role(channel) != MPE_NONE;
     return layer_mode != LAYER_VOICE_PER_CHANNEL || channel < VOICE_COUNT;
 }
 
@@ -1714,7 +1776,9 @@ void synth_voice_note_on(int voice, uint8_t note, uint8_t velocity)
     if (voice < 0 || voice >= VOICE_COUNT)
         return;
     int first = !layer_gated(0);
-    gate_on(&voices[voice], note, velocity, 1);
+    voice_t *x = &voices[voice];
+    gate_on(x, note, velocity, 1);
+    x->pressure = x->pressure_now = chan_pressure[voice]; // sent before the note: it's the note's (8CH: voice = channel)
     lfo_note_on(LFO_ID(0, 0), voice, first);
     lfo_note_on(LFO_ID(0, 1), voice, first);
     last_voice[0] = voice;
@@ -1737,7 +1801,7 @@ void synth_voice_bend(int voice, int value)
 void synth_voice_pressure(int voice, uint8_t value)
 {
     if (voice >= 0 && voice < VOICE_COUNT)
-        voices[voice].pressure = (float)value / 127.0f;
+        voices[voice].pressure = chan_pressure[voice] = (float)value / 127.0f;
 }
 
 void synth_voice_timbre(int voice, uint8_t value)
@@ -1748,9 +1812,159 @@ void synth_voice_timbre(int voice, uint8_t value)
 
 void synth_timbre(uint8_t value, int layers)
 {
-    for (int v = 0; v < VOICE_COUNT; v++)
-        if (layers >> layer_of(v) & 1)
+    for (int l = 0; l < LAYERS; l++)
+        if (layers >> l & 1)
+            layer_timbre[l] = (float)value / 127.0f;
+    for (int v = 0; v < VOICE_COUNT; v++) // (in MPE a master's: not the notes on members, which have their own)
+        if (layers >> layer_of(v) & 1 && voices[v].mpe_channel < 0)
             voices[v].timbre = (float)value / 127.0f;
+}
+
+// --- MPE (synth.h) ---
+
+// The zones as they play: none set (no MCM yet, or the last left both empty) is the default lower zone
+static int zone_members(int upper)
+{
+    if (!mpe_members[0] && !mpe_members[1])
+        return upper ? 0 : MPE_ZONE_DEFAULT;
+    return mpe_members[upper];
+}
+
+int synth_mpe_role(int channel)
+{
+    int lower = zone_members(0), upper = zone_members(1);
+    if (lower && channel == 0)
+        return MPE_LOWER_MASTER;
+    if (lower && channel >= 1 && channel <= lower)
+        return MPE_LOWER_MEMBER;
+    if (upper && channel == 15)
+        return MPE_UPPER_MASTER;
+    if (upper && channel >= 15 - upper && channel < 15)
+        return MPE_UPPER_MEMBER;
+    return MPE_NONE;
+}
+
+int synth_mpe_member(int channel)
+{
+    int role = layer_mode == LAYER_MPE ? synth_mpe_role(channel) : MPE_NONE;
+    return role == MPE_LOWER_MEMBER || role == MPE_UPPER_MEMBER;
+}
+
+static int zone_of_role(int role) { return role >= MPE_UPPER_MASTER; }
+static int zone_layer(int upper) { return upper && mpe_two_zones() ? 1 : 0; }                 // the layer a zone plays
+static int layer_zone(int layer) { return mpe_two_zones() ? layer : zone_members(0) ? 0 : 1; } // and the other way
+
+void synth_mpe_zone(int upper, int members)
+{
+    upper = upper != 0;
+    members = members < 0 ? 0 : members > 15 ? 15 : members;
+    if (layer_mode == LAYER_MPE)
+        synth_all_off(); // the channels' roles and the voices' layers may change under the notes
+    mpe_members[upper] = (uint8_t)members;
+    if (members + mpe_members[!upper] > 14) // both zones share 14 members: the other gives way (the MPE spec)
+        mpe_members[!upper] = (uint8_t)(members >= 14 ? 0 : 14 - members);
+    mpe_member_cents[upper] = MPE_MEMBER_CENTS; // an MCM sets the zone's bend ranges back to the defaults
+    mpe_master_cents[upper] = -1;
+}
+
+int synth_mpe_zones_set(void) { return mpe_members[0] || mpe_members[1]; }
+
+int synth_voice_played_channel(int voice)
+{
+    if (voice < 0 || voice >= VOICE_COUNT)
+        return 0;
+    if (voices[voice].played_channel >= 0)
+        return voices[voice].played_channel;
+    return layer_zone(layer_of(voice)) ? 15 : 0; // a master's note: its zone's master channel
+}
+
+void synth_mpe_bend_range(int channel, int cents)
+{
+    int role = synth_mpe_role(channel);
+    if (role == MPE_NONE)
+        return;
+    cents = cents < 0 ? 0 : cents > 9600 ? 9600 : cents;
+    int z = zone_of_role(role);
+    if (role == MPE_LOWER_MASTER || role == MPE_UPPER_MASTER) {
+        mpe_master_cents[z] = cents;
+        return;
+    }
+    mpe_member_cents[z] = cents; // any member's sets the zone's (the MPE spec), the notes playing too
+    for (int v = 0; v < VOICE_COUNT; v++)
+        if (voices[v].mpe_channel >= 0 && zone_of_role(synth_mpe_role(voices[v].mpe_channel)) == z)
+            voices[v].bend_scale = (float)cents / 100.0f;
+}
+
+void synth_mpe_note_on(int channel, uint8_t note, uint8_t velocity)
+{
+    if (!synth_mpe_member(channel))
+        return;
+    int c = channel & 15, z = zone_of_role(synth_mpe_role(c)), layer = zone_layer(z);
+    for (int v = 0; v < VOICE_COUNT; v++) // the channel's notes already let go stop following it: it's this note's now
+        if (voices[v].mpe_channel == c && (!voices[v].gate || voices[v].pedal_held))
+            voices[v].mpe_channel = -1;
+    int first = !layer_gated(layer);
+    int v = allocate(layer, note, 0, 0);
+    if (v < 0)
+        return;
+    voice_t *x = &voices[v];
+    next_mpe_channel = (int8_t)c;
+    gate_on(x, note, velocity, 1);
+    next_mpe_channel = -1;
+    x->bend = x->bend_now = chan_bend[c]; // with what the channel sent before the note: it's the note's from its start
+    x->pressure = x->pressure_now = chan_pressure[c];
+    x->timbre = x->timbre_now = chan_timbre[c];
+    x->bend_scale = (float)mpe_member_cents[z] / 100.0f;
+    lfos_note_on(layer, v, first);
+    last_voice[layer] = v;
+}
+
+void synth_mpe_note_off(int channel, uint8_t note, uint8_t release_velocity, int pedal)
+{
+    for (int v = 0; v < VOICE_COUNT; v++) {
+        voice_t *x = &voices[v];
+        if (!x->gate || x->pedal_held || x->mpe_channel != (channel & 15) || x->key != note)
+            continue;
+        x->release_velocity = release_velocity & 0x7F;
+        if (pedal)
+            x->pedal_held = 1; // let go when the pedal is (synth_mpe_pedal_up())
+        else
+            gate_off(x, 1);
+    }
+}
+
+void synth_mpe_pedal_up(int layers)
+{
+    for (int v = 0; v < VOICE_COUNT; v++)
+        if (voices[v].pedal_held && layers >> layer_of(v) & 1)
+            gate_off(&voices[v], 1);
+}
+
+void synth_mpe_bend(int channel, int value)
+{
+    int c = channel & 15;
+    chan_bend[c] = (float)(value - 8192) / 8192.0f;
+    for (int v = 0; v < VOICE_COUNT; v++)
+        if (voices[v].mpe_channel == c)
+            voices[v].bend = chan_bend[c];
+}
+
+void synth_mpe_pressure(int channel, uint8_t value)
+{
+    int c = channel & 15;
+    chan_pressure[c] = (float)value / 127.0f;
+    for (int v = 0; v < VOICE_COUNT; v++)
+        if (voices[v].mpe_channel == c)
+            voices[v].pressure = chan_pressure[c];
+}
+
+void synth_mpe_timbre(int channel, uint8_t value)
+{
+    int c = channel & 15;
+    chan_timbre[c] = (float)value / 127.0f;
+    for (int v = 0; v < VOICE_COUNT; v++)
+        if (voices[v].mpe_channel == c)
+            voices[v].timbre = chan_timbre[c];
 }
 
 void synth_note_off_layers(uint8_t note, uint8_t release_velocity, int layers)
@@ -1789,7 +2003,7 @@ void synth_note_off_layers(uint8_t note, uint8_t release_velocity, int layers)
             continue;
         }
         for (int v = first; v < end; v++)
-            if (voices[v].gate && voices[v].key == note) {
+            if (voices[v].gate && voices[v].key == note && voices[v].mpe_channel < 0) { // (an MPE member's: by channel)
                 voices[v].release_velocity = release_velocity;
                 gate_off(&voices[v], 1);
             }
@@ -1803,6 +2017,7 @@ void synth_all_off(void)
         if (voices[v].gate)
             voices[v].release_velocity = RELEASE_VELOCITY_NONE;
         gate_off(&voices[v], 0);
+        voices[v].mpe_channel = -1; // the tails no longer follow their channels
     }
 }
 
@@ -2563,9 +2778,9 @@ static float source_value(const voice_t *x, int voice, int layer, int source)
         return 0.5f * (1.0f + lfo_read(layer, 1, voice) * x->lfo_gain[1]);
     case SRC_GATE: return x->gate ? 1.0f : 0;
     case SRC_RELEASE_VELOCITY: return (float)x->release_velocity / 127.0f; // routes skip it while gated
-    case SRC_TIMBRE: return x->timbre;
+    case SRC_TIMBRE: return x->timbre_now;
     case SRC_BEND: {
-        float b = bend[layer] + (per_channel() ? x->bend : 0);
+        float b = bend[layer] + (per_channel() ? x->bend_now : 0);
         return b < -1 ? -1 : b > 1 ? 1 : b;
     }
     case SRC_PEDAL: return pedal[layer];
@@ -2584,7 +2799,7 @@ static float source_value(const voice_t *x, int voice, int layer, int source)
     case SRC_AMP_ENV: return x->amp.level;
     case SRC_VELOCITY: return (float)x->velocity / 127.0f;
     case SRC_MOD_WHEEL: return mod_wheel[layer];
-    case SRC_AFTERTOUCH: return x->pressure > aftertouch[layer] ? x->pressure : aftertouch[layer]; // poly, channel
+    case SRC_AFTERTOUCH: return x->pressure_now > aftertouch[layer] ? x->pressure_now : aftertouch[layer]; // poly, channel
     case SRC_ENV3: return x->env3.level;
     case SRC_ENV4: return x->env4.level;
     case SRC_RANDOM: return x->random;
@@ -3003,8 +3218,14 @@ static void voice_slow(int v, float dt)
         voice_t *x = &voices[v];
         int l = layer_of(v);
         const layer_params_t *q = &lp[l];
-        if (dt > 0)
+        if (dt > 0) {
             x->pitch += ((float)x->note - x->pitch) * x->glide_k;
+            // per-voice expression glides to each new value: DIN brings an MPE controller's in steps of a few ms
+            float k = dt >= 0.05f ? 1.0f : 1.0f - fast_exp2(-dt * (1.4427f / EXPRESSION_SMOOTH_S));
+            x->bend_now += (x->bend - x->bend_now) * k;
+            x->pressure_now += (x->pressure - x->pressure_now) * k;
+            x->timbre_now += (x->timbre - x->timbre_now) * k;
+        }
         if (drift_amount) { // a slow random walk: a new target every 0.4-2 s, approached smoothly
             x->drift_timer -= dt;
             if (x->drift_timer <= 0) {
@@ -3059,9 +3280,12 @@ static void voice_slow(int v, float dt)
                                   + mod[DEST_LFO2_TO_FILTER]) * LFO_FILTER_SEMITONES;
         x->pmod_env = (q->pmod_env + mod[DEST_PMOD_ENV]) * PMOD_ENV_SEMITONES;
         x->pitch_slow = mod[DEST_PITCH] * MOD_PITCH_SEMITONES;
-        float bent = bend[l] * (float)bend_range; // the layer's (MPE: the master channel's)
+        float master = (float)bend_range; // the layer's bend (MPE: its zone's master channel's, at RPN 0's range if sent)
+        if (layer_mode == LAYER_MPE && mpe_master_cents[layer_zone(l)] >= 0)
+            master = (float)mpe_master_cents[layer_zone(l)] / 100.0f;
+        float bent = bend[l] * master;
         if (per_channel())
-            bent += x->bend * (layer_mode == LAYER_MPE ? MPE_BEND_SEMITONES : (float)bend_range);
+            bent += x->bend_now * (layer_mode == LAYER_MPE ? x->bend_scale : (float)bend_range);
         x->pitch_base = x->pitch + bent + spread + x->drift[0] * drift * DRIFT_PITCH_SEMITONES;
         x->pitch_a = q->coarse_a + mod[DEST_PITCH_A] * MOD_PITCH_SEMITONES;
         x->pitch_b = q->coarse_b + q->fine_b + mod[DEST_PITCH_B] * MOD_PITCH_SEMITONES;

@@ -813,7 +813,7 @@ P(57, "Eight Channels", "other",
            ["timbre", "cutoff", 50], ["aftertouch", "cutoff", 30], ["velocity", "vca", 50], ["velocity", "cutoff", 20]])
 
 P(58, "MPE Glide", "other",
-  "MPE (lower zone): each note on channels 2-9 has 48 semitones of bend, its slide (CC 74) opens its filter and its "
+  "MPE (lower zone): each note on channels 2-16 has its own bend (48 semitones), its slide (CC 74) opens its filter and its "
   "pressure brings in vibrato. Two saws 7 cents apart, soft attack.",
   "The mpe layer mode; per-note Timbre, aftertouch and bend; per-voice LFOs.",
   ["a-saw", "b-saw", "lfo-freq"], {"a-level": 70, "b-level": 70, "resonance": 20},
