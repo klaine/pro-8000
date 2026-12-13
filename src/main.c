@@ -2007,6 +2007,7 @@ static uint32_t free_shown_until; // the display_until it set: another display s
 static int nudge_pot = -1, nudge_steps;
 static int nudge_param, nudge_layer; // what that value was: Shift let go, another LFO or layer since ends it too
 static uint32_t nudge_serial; // display_serial() after the knob's value was drawn
+static uint32_t nudge_changed_serial = (uint32_t)-1; // display_serial() after VALUE last changed it
 
 // The knob's value is still on the display and still the parameter that knob edits now (a filter ADSR knob is Env 3's
 // with Shift on): VALUE adjusts it, and latching Shift leaves it showing
@@ -2423,6 +2424,7 @@ static void control_event(control_kind_t kind, int index, int32_t value)
             display_text(text);
             display_until = ms_ticks + 1500;
             nudge_serial = display_serial();
+            nudge_changed_serial = nudge_serial;
             mark_edit();
             free_shown_pot = -1; // the value shows now, not the knob
         }
@@ -2536,6 +2538,9 @@ static void control_event(control_kind_t kind, int index, int32_t value)
                 saving = 0;
                 display_led(LED_REC, 0);
                 idle_display();
+            } else if (preset_mode && nudge_changed_serial == nudge_serial && value_adjustable()) {
+                display_until = 0;
+                show_patch(current_patch);
             } else if (preset_mode)
                 manual_mode();
             else
