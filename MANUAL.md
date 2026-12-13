@@ -41,7 +41,7 @@ The stock sequencer and arpeggiator are gone; their buttons do other jobs now.
 | Sync Source | **Shift**: hold it, or press it twice quickly to latch it (LED on; twice again to release). |
 | Sync Clock | The clock: tap the tempo (its LED blinks on the beat of whichever clock is in use, unless turned off in the system menu), hold it to restart the bar, Shift + press to cycle the clock source. Right after a tap, while `tAP` or the tempo shows, VALUE sets the tempo a BPM at a time (Shift: ten). |
 | LFO Shape button | Steps to the next shape at every press: `trI`, `PULS`, `SA.UP`, `SA.dn`, `SInE`, `S-H`, `drFt`, `StEP`, `nOIS`. |
-| VALUE knob | Changes the setting on the display: patch number, menu value, mod depth, the shape just after pressing LFO Shape, the tempo just after a tap on Sync Clock, or a knob's value while it shows (a tenth at a time, see Fine adjustment). |
+| VALUE knob | Changes the setting on the display: patch number, menu value, mod depth, the shape just after pressing LFO Shape, the tempo just after a tap on Sync Clock, a knob's value while it shows (a tenth at a time, see Fine adjustment), or the displayed switch value. For a switch VALUE toggles its on/off state; keyboard tracking cycles OFF, HALF and FULL. LFO Shape keeps its separate shape-stepping behavior. |
 | Seq 1 / Seq 2 | Choose the layer the knobs edit (LED); hold one while turning FREQ A or B to change that oscillator's tuning mode. |
 | Arp Up-Dn | Choose LFO 1 or LFO 2 for the LFO knobs, the shape button and the LFO routing buttons (LED lit = LFO 2). |
 | Arp Assign | MOD ASSIGN: the mod matrix (LED blinks while assigning: slowly while it waits for a source, fast once it has one). |
@@ -99,6 +99,10 @@ save keeps the tenth. In preset mode this takes VALUE from the patches while the
 still steps ten patches. A latched Shift leaves VALUE to the value: latch it while a value shows and keep adjusting
 that, or latch it and adjust Env 3 / 4 from the ADSR knobs. Not in a menu, a save or MOD ASSIGN, and not for M VOL (it
 isn't stored). The display goes back to whole numbers when you next touch the knob.
+
+While a switch value is displayed, VALUE toggles that individual on/off switch; keyboard tracking cycles OFF, HALF,
+FULL and back to OFF. The displayed value stays adjustable for the same display window as a knob value (including
+Stay). LFO Shape keeps its existing VALUE behavior.
 
 ## Playing
 
@@ -519,8 +523,9 @@ LFO 2). The selection applies to:
 - the LFO → Freq / Filter / PW buttons;
 - the Sync and Retrigger settings pages.
 
-**Shapes:** press LFO Shape to step to the next one. For 2 seconds afterwards, VALUE steps through them both
-ways, until something else shows on the display: a knob (VALUE then fine-adjusts it) or another button's name. The button's up/down position no longer means anything.
+**Shapes:** press LFO Shape to step to the next one. For the default 2 seconds afterwards—or the duration selected in
+System menu key 9, including Stay—VALUE steps through them both ways, until something else shows on the display: a knob
+(VALUE then fine-adjusts it) or another button's name. The button's up/down position no longer means anything.
 
 **Delay and fade-in** (web page, LFO sections, or `pro800 set lfo-delay|lfo-fade 1|2 <0-99>`): each LFO can wait
 after a note starts and then fade in, per voice, from 20 ms to about 5 s (0 = off). It applies to the LFO's

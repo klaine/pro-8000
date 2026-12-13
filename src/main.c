@@ -907,11 +907,15 @@ static void show_edit_layer(void)
     display_led(LED_ARP_UP, synth_lfo_select());
 }
 
-// LFO shape: every toggle of the shape button steps to the next shape of the selected LFO (on the edit layer), and
-// for a moment after it VALUE steps through them both ways.
-static uint32_t shape_until; // ms_ticks until which VALUE picks the shape; 0 = not
+// LFO shape: the selected LFO's shape stays adjustable while its display is current.
 static uint32_t shape_serial; // display_serial() after the shape was drawn: anything shown since (a button's name) ends it
 static int shape_steps;
+
+static int shape_value_adjustable(void)
+{
+    return display_serial() == shape_serial
+        && ((display_until && (int32_t)(ms_ticks - display_until) < 0) || store_midi_out(STORE_DISPLAY_HOLD) == 1);
+}
 
 static void step_lfo_shape(int step)
 {
@@ -920,9 +924,9 @@ static void step_lfo_shape(int step)
     synth_set_lfo_shape(layer, which, shape);
     display_text(lfo_shape_name((lfo_shape_t)shape));
     display_until = ms_ticks + 2000;
-    shape_until = display_until;
     shape_serial = display_serial();
     shape_steps = 0;
+    mark_edit();
 }
 
 // MOD ASSIGN (the Arp Assign button), in three stages. Press: SrC. The source: a number key, a touch of a knob that
@@ -2007,6 +2011,9 @@ static uint32_t free_shown_until; // the display_until it set: another display s
 static int nudge_pot = -1, nudge_steps;
 static int nudge_param, nudge_layer; // what that value was: Shift let go, another LFO or layer since ends it too
 static uint32_t nudge_serial; // display_serial() after the knob's value was drawn
+// SWITCH_COUNT marks keyboard tracking; other targets are displayed panel switches.
+static int switch_nudge = -1, switch_nudge_lfo2, switch_nudge_layer, switch_nudge_on, switch_nudge_steps;
+static uint32_t switch_nudge_serial, switch_changed_serial = (uint32_t)-1;
 
 // The knob's value is still on the display and still the parameter that knob edits now (a filter ADSR knob is Env 3's
 // with Shift on): VALUE adjusts it, and latching Shift leaves it showing
@@ -2015,6 +2022,13 @@ static int value_adjustable(void)
     return nudge_pot >= 0 && display_serial() == nudge_serial
         && ((display_until && (int32_t)(ms_ticks - display_until) < 0) || store_midi_out(STORE_DISPLAY_HOLD) == 1)
         && synth_pot_param(nudge_pot) == nudge_param && synth_edit_layer() == nudge_layer;
+}
+
+static int switch_value_adjustable(void)
+{
+    return switch_nudge >= 0 && display_serial() == switch_nudge_serial
+        && ((display_until && (int32_t)(ms_ticks - display_until) < 0) || store_midi_out(STORE_DISPLAY_HOLD) == 1)
+        && synth_edit_layer() == switch_nudge_layer;
 }
 
 // A plain 0-99 value: a whole number ("  53"), or with its tenth (" 53.4") as VALUE adjusts it
@@ -2156,14 +2170,14 @@ static void cc_show(uint32_t now)
 // so no layer is named. Nothing over a menu, a save, MOD ASSIGN or a number being typed, except for LFO 2's routing
 // (`always`): the buttons show LFO 1's, so the display is the only sign of it, and it has always shown. Unison shows
 // Un.on / Un.oF, and CHrd follows from the main loop when the press took a chord (0.10.0).
-static void show_switch(int index, int on, int always)
+static int show_switch(int index, int on, int always)
 {
     static const struct { uint8_t index; char name[3]; } names[] = {
         {SWITCH_SYNC, "SY"}, {SWITCH_PMOD_FREQ_A, "PA"}, {SWITCH_PMOD_FILTER, "PF"},
         {SWITCH_LFO_FREQ, "Fr"}, {SWITCH_LFO_FILTER, "FL"}, {SWITCH_LFO_PW, "PU"}, {SWITCH_UNISON, "Un"},
     };
     if (!always && (menu_open || saving || recording || assigning || browsing || comparing || typed_digits))
-        return;
+        return 0;
     char text[6] = {0};
     if (index <= SWITCH_B_SQUARE) {
         int first = index >= SWITCH_B_SAW ? SWITCH_B_SAW : SWITCH_A_SAW, any = 0;
@@ -2183,7 +2197,7 @@ static void show_switch(int index, int on, int always)
         while (n < sizeof names / sizeof names[0] && names[n].index != index)
             n++;
         if (n == sizeof names / sizeof names[0])
-            return;
+            return 0;
         text[0] = names[n].name[0];
         text[1] = names[n].name[1];
         text[2] = '.';
@@ -2193,6 +2207,7 @@ static void show_switch(int index, int on, int always)
     display_text(text);
     display_until = ms_ticks + 1000;
     mark_edit();
+    return 1;
 }
 
 static void control_event(control_kind_t kind, int index, int32_t value)
@@ -2257,9 +2272,9 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         } else
             shift_held = 0;
         shift_set(shift_active());
-        // a knob's value VALUE can still adjust stays on the display (#77); after shift_set(), which decides what the
-        // knob edits now
-        if (latch && !(shift_latched && value_adjustable())) {
+        // a displayed knob or switch can still adjust stays on the display (#77); after shift_set(), which decides what
+        // the knob edits now
+        if (latch && !(shift_latched && (value_adjustable() || switch_value_adjustable()))) {
             display_text(shift_latched ? "SHFt" : "oFF");
             display_until = ms_ticks + 800;
         }
@@ -2391,7 +2406,7 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         return;
     if (kind == CONTROL_SWITCH && index == SWITCH_LFO_SHAPE)
         step_lfo_shape(1);
-    if (kind == CONTROL_ENCODER && shape_until && (int32_t)(ms_ticks - shape_until) < 0 && display_serial() == shape_serial) {
+    if (kind == CONTROL_ENCODER && shape_value_adjustable()) {
         shape_steps += (int)value;
         if (shape_steps >= 4 || shape_steps <= -4)
             step_lfo_shape(shape_steps > 0 ? 1 : -1);
@@ -2410,6 +2425,40 @@ static void control_event(control_kind_t kind, int index, int32_t value)
             tempo_until = display_until;
             tempo_serial = display_serial();
         }
+        return;
+    }
+    if (kind == CONTROL_ENCODER && switch_value_adjustable() && !menu_open && !saving && !recording && !comparing
+        && !assigning && !browsing && !shift_held) {
+        switch_nudge_steps += (int)value;
+        int steps = switch_nudge_steps / 4;
+        switch_nudge_steps -= steps * 4;
+        if (steps) {
+            if (switch_nudge == SWITCH_COUNT) {
+                int keytrack = (synth_keytrack() + steps) % 3;
+                if (keytrack < 0)
+                    keytrack += 3;
+                synth_set_keytrack(keytrack);
+                static const char names[3][5] = {"OFF", "HALF", "FULL"};
+                display_text(names[keytrack]);
+            } else if (switch_nudge_lfo2) {
+                if (steps % 2)
+                    switch_nudge_on = synth_lfo2_toggle(switch_nudge);
+                show_switch(switch_nudge, switch_nudge_on, 1);
+            } else {
+                if (steps % 2) {
+                    switch_nudge_on = !synth_switch(switch_nudge);
+                    synth_set_switch(switch_nudge, switch_nudge_on);
+                    if (switch_nudge == SWITCH_UNISON && switch_nudge_on)
+                        synth_unison_pressed();
+                }
+                show_switch(switch_nudge, switch_nudge_on, 0);
+            }
+            display_until = ms_ticks + 1500;
+            switch_nudge_serial = display_serial();
+            switch_changed_serial = switch_nudge_serial;
+            mark_edit();
+        }
+        encoder_patch_steps = 0;
         return;
     }
     if (kind == CONTROL_ENCODER && value_adjustable() && !menu_open && !saving && !recording && !comparing && !shift_held) {
@@ -2456,13 +2505,25 @@ static void control_event(control_kind_t kind, int index, int32_t value)
                                    || index == SWITCH_PMOD_FILTER || index == SWITCH_LFO_FREQ
                                    || index == SWITCH_LFO_FILTER || index == SWITCH_LFO_PW || index == SWITCH_UNISON)) {
         int lfo2 = synth_lfo_select() && (index == SWITCH_LFO_FREQ || index == SWITCH_LFO_FILTER || index == SWITCH_LFO_PW);
-        show_switch(index, lfo2 ? synth_lfo2_toggle(index) : synth_switch(index), lfo2); // LFO 2's routing toggles here
+        int on = lfo2 ? synth_lfo2_toggle(index) : synth_switch(index);
+        if (show_switch(index, on, lfo2)) {
+            switch_nudge = index;
+            switch_nudge_lfo2 = lfo2;
+            switch_nudge_layer = synth_edit_layer();
+            switch_nudge_on = on;
+            switch_nudge_steps = 0;
+            switch_nudge_serial = display_serial();
+        }
     }
     if (kind == CONTROL_SWITCH && (index == SWITCH_KEYTRACK_HALF || index == SWITCH_KEYTRACK_FULL)) {
         static const char names[3][5] = {"OFF", "HALF", "FULL"};
         display_text(names[controls_keytrack()]); // keyboard tracking
         display_until = ms_ticks + 1000;
         mark_edit();
+        switch_nudge = SWITCH_COUNT;
+        switch_nudge_layer = synth_edit_layer();
+        switch_nudge_steps = 0;
+        switch_nudge_serial = display_serial();
     }
     if (kind == CONTROL_POT) {
         // a per-layer knob still in pickup shows the edit layer's value, with a dot
@@ -2493,7 +2554,6 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         nudge_serial = display_serial();
         if (!same)
             nudge_steps = 0;
-        shape_until = 0; // the last thing on the display owns VALUE
         free_shown_pot = -1;
         if (!pending && (index == POT_FREQ_A || index == POT_FREQ_B)
             && synth_osc_tune_mode(synth_edit_layer(), index == POT_FREQ_B) == OSC_TUNE_FREE) {
@@ -2536,6 +2596,9 @@ static void control_event(control_kind_t kind, int index, int32_t value)
                 saving = 0;
                 display_led(LED_REC, 0);
                 idle_display();
+            } else if (preset_mode && switch_changed_serial == switch_nudge_serial && switch_value_adjustable()) {
+                display_until = 0;
+                show_patch(current_patch);
             } else if (preset_mode)
                 manual_mode();
             else

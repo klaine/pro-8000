@@ -906,7 +906,17 @@ class DisplayHold(PanelTest):
         self.s.ms(5000)
         self.assertShows("SY.on", "an edit too: it stays")
         self.s.turn(1)
-        self.assertShows("P  2.", "VALUE goes back to the patches")
+        self.assertShows("SY.oF", "VALUE edits the switch while it stays on the display")
+
+    def test_stay_keeps_a_switch_value_adjustable(self):
+        self.s.setting("display-hold", 1)
+        self.s.switch("SYNC")
+        self.s.ms(5000)
+        self.assertShows("SY.on")
+        self.s.turn(1)
+        self.assertShows("SY.oF")
+        self.s.ms(5000)
+        self.assertShows("SY.oF")
 
     def test_seconds_keep_it_that_long_from_when_it_showed(self):
         self.s.setting("display-hold", 5)
@@ -2182,6 +2192,19 @@ class ValueNudge(PanelTest):
         self.s.turn(1)
         self.assertShows("P  4.", "the window over: VALUE steps the patches again")
 
+    def test_preset_after_a_switch_value_change_returns_to_patch_number_first(self):
+        self.s.press("REC", "3", "REC")
+        self.s.ms(1100)
+        self.s.switch("SYNC")
+        self.s.turn(1)
+        self.assertShows("SY.oF")
+
+        self.s.press("PRESET")
+        self.assertShows("P  3")
+        self.assertTrue(self.s.led("PRESET"))
+        self.s.press("PRESET")
+        self.assertShows("PAnL")
+
     def test_shift_value_keeps_stepping_ten_patches(self):
         self.s.press("REC", "3", "REC")
         self.s.ms(1100)
@@ -2229,6 +2252,16 @@ class ValueNudge(PanelTest):
         self.assertShows("  0.1")
         self.assertEqual(self.tenths("resonance"), 1)
         self.assertEqual(self.s.settings()["patch"], 2, "still P3")
+
+    def test_a_latched_shift_leaves_a_switch_value_on_the_display(self):
+        self.s.switch("SYNC")
+        self.assertShows("SY.on")
+        self.s.press("SHIFT", "SHIFT")
+        self.assertTrue(self.s.led("SYNC_SOURCE"), "latched")
+        self.assertShows("SY.on", "the switch value stays, not SHFt")
+        self.s.turn(1)
+        self.assertShows("SY.oF")
+        self.assertEqual(self.s.buttons()[SWITCH["SYNC"]], 0)
 
     def test_a_latched_shift_with_nothing_shown_still_steps_ten_patches(self):
         self.on_p3()
@@ -2726,6 +2759,32 @@ class LfoControls(PanelTest):
         self.s.ms(2000)
         self.assertShows("P  1")
 
+    def test_shape_display_and_value_follow_seconds_for_both_lfos(self):
+        self.s.setting("display-hold", 5)
+        for lfo, key in ((1, "shape 1 1"), (2, "shape 1 2")):
+            if lfo == 2:
+                self.s.press("ARP_UP")
+                self.s.ms(1100)
+            self.s.switch("LFO_SHAPE")
+            self.s.ms(2500)
+            self.assertShows("PULS")
+            self.s.turn(1)
+            self.assertShows("SA.UP")
+            self.assertEqual(self.s.settings()[key], 2)
+
+    def test_stay_keeps_both_lfo_shape_displays_and_value_active(self):
+        self.s.setting("display-hold", 1)
+        for lfo, key in ((1, "shape 1 1"), (2, "shape 1 2")):
+            if lfo == 2:
+                self.s.press("ARP_UP")
+                self.s.ms(1100)
+            self.s.switch("LFO_SHAPE")
+            self.s.ms(5000)
+            self.assertShows("PULS")
+            self.s.turn(1)
+            self.assertShows("SA.UP")
+            self.assertEqual(self.s.settings()[key], 2)
+
     def test_value_steps_the_shape_both_ways_for_2_s(self):
         self.s.switch("LFO_SHAPE")
         self.assertShows("PULS")
@@ -2743,9 +2802,9 @@ class LfoControls(PanelTest):
                 self.s.ms(200)
                 self.s.switch(button)
                 shown = self.s.shows()
-                self.s.turn(2, every=20)
+                self.s.turn(1, every=20)
                 self.assertEqual(self.s.settings()["shape 1 1"], shape, "VALUE left the shape alone")
-                self.assertNotEqual(self.s.shows(), shown, "VALUE did its own job")
+                self.assertNotEqual(self.s.shows(), shown, "VALUE edits the displayed switch, not the shape")
                 self.s.switch(button)
                 self.s.ms(2100)
 
@@ -2810,6 +2869,19 @@ class KeyboardTracking(PanelTest):
         self.s.ms(1100)
         self.assertShows("P  1")
 
+    def test_value_cycles_the_displayed_switch_setting(self):
+        self.s.switch("KEYTRACK_HALF", 0)
+        self.assertShows("HALF")
+        self.s.turn(1)
+        self.assertShows("FULL")
+        self.assertEqual(self.s.settings()["keytrack"], 2)
+        self.s.turn(1)
+        self.assertShows("OFF")
+        self.assertEqual(self.s.settings()["keytrack"], 0)
+        self.s.turn(-1)
+        self.assertShows("FULL", "the three positions cycle in either direction")
+        self.assertEqual(self.s.settings()["keytrack"], 2)
+
 
 class SwitchNames(PanelTest):
     """A latching button shows what it now does for a second (#34): an oscillator's waves as a set in fixed places, the
@@ -2840,6 +2912,18 @@ class SwitchNames(PanelTest):
             self.assertShows(f"{name}.oF", button)
         self.s.ms(1100)
         self.assertShows("P  1")
+
+    def test_value_toggles_the_displayed_switch_until_its_window_expires(self):
+        self.s.switch("SYNC")
+        self.assertShows("SY.on")
+        self.s.turn(1)
+        self.assertShows("SY.oF")
+        self.assertEqual(self.s.buttons()[SWITCH["SYNC"]], 0)
+        self.s.ms(1600)
+        self.assertShows("P  1")
+        self.s.turn(1)
+        self.assertShows("P  2.")
+        self.assertEqual(self.s.buttons()[SWITCH["SYNC"]], 0, "VALUE returned to patch browsing")
 
     def test_nothing_over_mod_assign_or_a_save(self):
         self.s.press("ASSIGN")
@@ -2881,6 +2965,17 @@ class SwitchNames(PanelTest):
         self.s.switch("LFO_FREQ")
         self.assertShows("Fr.on", "now LFO 1")
         self.assertEqual(self.s.settings()["lfo2-dests 1"], 1, "LFO 2 kept its pitch route")
+
+    def test_value_toggles_the_displayed_lfo2_route_not_lfo1(self):
+        self.s.press("ARP_UP")
+        self.s.ms(1100)
+        lfo1 = self.s.buttons()[SWITCH["LFO_FREQ"]]
+        self.s.switch("LFO_FREQ")
+        self.assertEqual(self.s.settings()["lfo2-dests 1"], 1)
+        self.s.turn(1)
+        self.assertShows("Fr.oF")
+        self.assertEqual(self.s.settings()["lfo2-dests 1"], 0)
+        self.assertEqual(self.s.buttons()[SWITCH["LFO_FREQ"]], lfo1)
 
     def test_the_hosts_switches_say_nothing(self):
         self.s.request(0x4B, SWITCH["SYNC"], 1)
