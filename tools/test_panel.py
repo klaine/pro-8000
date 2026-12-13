@@ -2182,6 +2182,48 @@ class ValueNudge(PanelTest):
         self.s.turn(1)
         self.assertShows("P  4.", "the window over: VALUE steps the patches again")
 
+    def test_preset_after_value_nudge_returns_to_patch_number_before_panel_mode(self):
+        self.s.press("REC", "3", "REC")
+        self.s.ms(1100)
+        self.touch("RESONANCE", 0.3)
+        self.s.turn(1)
+        self.assertShows("  0.1")
+
+        self.s.press("PRESET")
+        self.assertShows("P  3")
+        self.assertTrue(self.s.led("PRESET"))
+        self.assertEqual(self.s.settings()["preset-mode"], 1)
+        self.assertEqual(self.tenths("resonance"), 1, "returning to the patch number doesn't reload the patch")
+
+        self.s.press("PRESET")
+        self.assertShows("PAnL")
+        self.assertFalse(self.s.led("PRESET"))
+        self.assertEqual(self.s.settings()["preset-mode"], 0)
+
+    def test_preset_after_a_knob_turn_without_value_nudge_still_enters_panel_mode(self):
+        self.s.press("REC", "3", "REC")
+        self.s.ms(1100)
+        self.touch("RESONANCE", 0.3)
+
+        self.s.press("PRESET")
+        self.assertShows("PAnL")
+        self.assertFalse(self.s.led("PRESET"))
+
+    def test_preset_after_a_value_nudge_with_stay_returns_to_patch_number(self):
+        self.s.setting("display-hold", 1)
+        self.s.press("REC", "3", "REC")
+        self.s.ms(1100)
+        self.touch("RESONANCE", 0.3)
+        self.s.turn(1)
+        self.s.ms(10000)
+        self.assertShows("  0.1")
+
+        self.s.press("PRESET")
+        self.assertShows("P  3")
+        self.assertTrue(self.s.led("PRESET"))
+        self.s.press("PRESET")
+        self.assertShows("PAnL")
+
     def test_shift_value_keeps_stepping_ten_patches(self):
         self.s.press("REC", "3", "REC")
         self.s.ms(1100)

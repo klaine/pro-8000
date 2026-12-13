@@ -414,9 +414,11 @@ keep them).
   mode you left it in (P1 on a freshly formatted memory).
 - **Edit:** a loaded patch's knobs are in pickup (with pickup off: until you move them) and its buttons keep their
   stored state until you press them.
-  Press Preset for manual mode, where the whole panel is live as it is. The display shows `PAnL` there, as it shows
-  the slot in preset mode; a knob's value appears over it for a second. The mod routes aren't on the panel, so they
-  stay as the sound had them (memory that starts on the panel, stock or never formatted, starts with none).
+  Press Preset for manual mode, where the whole panel is live as it is. If VALUE fine-adjusted a parameter and its value
+  is still showing, the first press restores the patch number; press Preset again for manual mode. The display shows
+  `PAnL` there, as it shows the slot in preset mode; a knob's value appears over it for a second. The mod routes aren't
+  on the panel, so they stay as the sound had them (memory that starts on the panel, stock or never formatted, starts
+  with none).
 - **Save:** press Rec (it blinks), choose a slot by number or with VALUE, then press Rec again (`donE`). You don't
   have to wait after typing: `5`, Rec saves to P5 at once. Preset cancels. The patch's name follows the sound into an empty slot.
   Perf instead of the second Rec saves there and makes that patch your init patch (`InIt.`).
