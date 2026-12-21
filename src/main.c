@@ -933,9 +933,10 @@ static void step_lfo_shape(int step)
 // are in pickup meanwhile, and a toggled button keeps its routing.
 // Hold Arp Assign (0.6 s): browse the edit layer's routes, each shown as source, destination and depth in turn,
 // VALUE steps through them by number (nod1, nod2 …) and, once it rests, the shown route's number, source,
-// destination and depth cycle; a short press edits the one shown, holding again leaves. With no routes to browse, a
-// hold starts MOD ASSIGN as a press does (it used to show nonE and leave, which read as the button not working).
-static int assigning, assign_source, assign_dest = DEST_NONE, assign_steps;
+// destination and depth cycle; a short press edits the one shown, another returns to the list, and holding exits.
+// With no routes to browse, a hold starts MOD ASSIGN as a press does (it used to show nonE and leave, which read as the button not working).
+static int assigning, assign_source, assign_dest = DEST_NONE, assign_steps, browse_editing;
+static int assign_edit_original_source, assign_edit_original_dest, assign_edit_tenths, assign_edit_field;
 static int assign_confirmed; // the destination is settled (touched, or taken with Arp Assign): VALUE sets the depth
 static int assign_source_taken; // the source is settled; until then VALUE scrolls the sources
 // The knob that picked the source (-1 none) and when it last moved: a knob that stands for a source and a
@@ -1026,6 +1027,24 @@ static int route_slots(int *slots)
     return n;
 }
 
+static int route_present(int layer, int source, int dest)
+{
+    const route_t *r = synth_routes(layer);
+    for (int i = 0; i < ROUTES; i++)
+        if (r[i].source == source && r[i].dest == dest)
+            return 1;
+    return 0;
+}
+
+static int pot_choice(int32_t value, const uint8_t *order, int count)
+{
+    if (value < 0)
+        value = 0;
+    if (value > 4095)
+        value = 4095;
+    return order[(uint32_t)value * (uint32_t)count / 4096u];
+}
+
 // Which part of the browsed route shows now: its number while VALUE turns (and 0.8 s after), then number,
 // source, destination and depth, 0.6 s each
 static int browse_frame_now(void)
@@ -1061,9 +1080,11 @@ static void assign_end(void)
 {
     assigning = 0;
     browsing = 0;
+    browse_editing = 0;
     synth_freeze_knobs(0);
     display_led(LED_ARP_ASSIGN, 0);
     display_until = 0;
+    show_value_at = 0;
     idle_display(); // the patch number again, not the last route text
 }
 
@@ -1071,6 +1092,7 @@ static void assign_begin(int source, int dest)
 {
     browsing = 0;
     assigning = 1;
+    browse_editing = 0;
     assign_source = source;
     assign_source_taken = source != SRC_NONE;
     assign_source_pot = -1;
@@ -1087,6 +1109,84 @@ static void assign_begin(int source, int dest)
         show_value_at = ms_ticks + 700;
     }
     display_until = 0;
+}
+
+static void assign_edit_finish(void)
+{
+    int layer = synth_edit_layer();
+    int whole = (assign_edit_tenths + (assign_edit_tenths < 0 ? -5 : 5)) / 10;
+    int moved = route_present(layer, assign_edit_original_source, assign_edit_original_dest)
+        ? synth_reassign_route(layer, (mod_source_t)assign_edit_original_source,
+                               (mod_dest_t)assign_edit_original_dest,
+                               (mod_source_t)assign_source, (mod_dest_t)assign_dest, whole)
+        : synth_set_route(layer, (mod_source_t)assign_source, (mod_dest_t)assign_dest, whole);
+    if (!moved || !synth_set_route_tenths(layer, (mod_source_t)assign_source,
+                                          (mod_dest_t)assign_dest, assign_edit_tenths)) {
+        display_text("FULL");
+        display_until = ms_ticks + 800;
+        return;
+    }
+    assigning = 0;
+    browsing = 1;
+    browse_editing = 0;
+    synth_freeze_knobs(0);
+    display_led(LED_ARP_ASSIGN, 1);
+    int slots[ROUTES], n = route_slots(slots);
+    browse_index = 0;
+    for (int i = 0; i < n; i++) {
+        const route_t *r = &synth_routes(synth_edit_layer())[slots[i]];
+        if (r->source == assign_source && r->dest == assign_dest) {
+            browse_index = i;
+            break;
+        }
+    }
+    browse_frame = -1;
+    browse_rest_at = ms_ticks + 800;
+    display_until = 0;
+    show_value_at = 0;
+    browse_show();
+}
+
+static void assign_edit_route(int source, int dest)
+{
+    if (source == assign_source && dest == assign_dest)
+        return;
+    int old_source = assign_source;
+    assign_source = source;
+    assign_dest = dest;
+    assign_source_taken = 1;
+    assign_confirmed = 1;
+    assign_edit_field = source != old_source ? 0 : 1;
+    assign_steps = 0;
+    display_text(source != old_source ? source_names[source] : dest_names[dest]);
+    show_value_at = 0;
+    display_until = 0;
+}
+
+static void assign_edit_depth(int depth)
+{
+    assign_edit_tenths = depth * 10;
+    assign_edit_field = 2;
+    show_depth(assign_edit_tenths);
+    show_value_at = 0;
+    display_until = 0;
+}
+
+static void assign_edit_pot(int index, int32_t value)
+{
+    if (index == POT_PMOD_FIL_ENV)
+        assign_edit_route(pot_choice(value, source_order, (int)sizeof source_order), assign_dest);
+    else if (index == POT_PMOD_OSC_B)
+        assign_edit_route(assign_source, pot_choice(value, dest_order, (int)sizeof dest_order));
+    else if (index == POT_NOISE) {
+        if (value < 0)
+            value = 0;
+        if (value > 4095)
+            value = 4095;
+        int depth = (int)((value * 198 + 2047) / 4095) - 99;
+        if (assign_edit_tenths != depth * 10)
+            assign_edit_depth(depth);
+    }
 }
 
 // MOD ASSIGN from the start: SrC, with the knob touched last offered as the destination
@@ -1139,13 +1239,24 @@ static void assign_short_press(void)
             return;
         const route_t *r = &synth_routes(synth_edit_layer())[slots[browse_index < n ? browse_index : n - 1]];
         assign_begin(r->source, r->dest);
+        browse_editing = 1;
+        assign_edit_original_source = r->source;
+        assign_edit_original_dest = r->dest;
+        assign_edit_tenths = synth_route_tenths(synth_edit_layer(), (mod_source_t)r->source, (mod_dest_t)r->dest);
+        assign_edit_field = 2;
+        show_value_at = 0;
+        show_depth(assign_edit_tenths);
     } else if (assigning && assign_source && !assign_source_taken) {
         assign_take_source(assign_source); // the scrolled source
     } else if (assigning && assign_source_taken && assign_dest != DEST_NONE && !assign_confirmed) {
         assign_confirmed = 1; // take the scrolled destination: VALUE now sets the depth
         show_route();
     } else if (assigning) {
-        assign_end();
+        if (!browse_editing) {
+            assign_end();
+            return;
+        }
+        assign_edit_finish();
     } else
         assign_start();
 }
@@ -1191,7 +1302,10 @@ static int assign_event(control_kind_t kind, int index, int32_t value)
             toggled = 1; // key 4 again: release velocity, and back (#8)
             source = assign_source == SRC_VELOCITY ? SRC_RELEASE_VELOCITY : SRC_VELOCITY;
         }
-        assign_take_source(source);
+        if (browse_editing)
+            assign_edit_route(source, assign_dest);
+        else
+            assign_take_source(source);
         if (toggled && show_value_at) // a toggle that went on to the depth: say which source it is first
             display_text(source_names[source]);
         return 1;
@@ -1217,6 +1331,10 @@ static int assign_event(control_kind_t kind, int index, int32_t value)
              : kind == CONTROL_SWITCH ? synth_dest_for_switch(index) : DEST_NONE - 1;
     if (kind == CONTROL_SWITCH && dest != DEST_NONE)
         synth_hold_switch(index); // selecting, not switching
+    if (browse_editing && kind == CONTROL_SWITCH && dest != DEST_NONE) {
+        assign_edit_route(assign_source, dest);
+        return 1;
+    }
     if (dest != DEST_NONE - 1) {
         if (kind == CONTROL_SWITCH && dest == DEST_NONE)
             return 0; // other buttons work as usual
@@ -1264,11 +1382,14 @@ static int assign_event(control_kind_t kind, int index, int32_t value)
             int by = gap < DEPTH_FAST_MS ? 3 : gap < DEPTH_MEDIUM_MS ? 2 : 1;
             depth_at = ms_ticks;
             int layer = synth_edit_layer();
-            int tenths = synth_route_tenths(layer, (mod_source_t)assign_source, (mod_dest_t)assign_dest);
+            int tenths = browse_editing ? assign_edit_tenths
+                : synth_route_tenths(layer, (mod_source_t)assign_source, (mod_dest_t)assign_dest);
             // between two whole numbers, the next one that way first: 53.5 goes to 54 or to 53
             int depth = (tenths % 10 ? tenths / 10 + (step * tenths > 0 ? step : 0) : tenths / 10 + step) + (by - 1) * step;
             depth = depth > 99 ? 99 : depth < -99 ? -99 : depth;
-            if (!synth_set_route(layer, (mod_source_t)assign_source, (mod_dest_t)assign_dest, depth))
+            if (browse_editing)
+                assign_edit_depth(depth);
+            else if (!synth_set_route(layer, (mod_source_t)assign_source, (mod_dest_t)assign_dest, depth))
                 display_text("FULL");
             else
                 show_route();
@@ -1758,6 +1879,14 @@ static void idle_display(void)
 {
     if (browsing)
         browse_show();
+    else if (assigning && browse_editing) {
+        if (assign_edit_field == 0)
+            display_text(source_names[assign_source]);
+        else if (assign_edit_field == 1)
+            display_text(dest_names[assign_dest]);
+        else
+            show_depth(assign_edit_tenths);
+    }
     else if (assigning && assign_source_taken && assign_dest != DEST_NONE && assign_confirmed)
         show_route();
     else if (assigning && assign_source_taken && assign_dest != DEST_NONE)
@@ -2247,6 +2376,10 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         }
         return;
     }
+    if (kind == CONTROL_BUTTON && index == BUTTON_PRESET && value && browse_editing) {
+        assign_end();
+        return;
+    }
     if (kind == CONTROL_BUTTON && index == BUTTON_SYNC_SOURCE) {
         int latch = value && ms_ticks - shift_tap_at < 400; // two quick presses: latch
         if (value) {
@@ -2305,6 +2438,10 @@ static void control_event(control_kind_t kind, int index, int32_t value)
     }
     if (kind == CONTROL_SWITCH && index == SWITCH_SYNC_IN_A && value && clock_source == CLOCK_SYNC_IN)
         sync_in_pulse();
+    if (browse_editing && kind == CONTROL_POT) {
+        assign_edit_pot(index, value);
+        return;
+    }
     if (shift_active() && kind == CONTROL_POT && !adsr_pot_index(index)) { // the ADSR knobs: Env 3 / 4, by the engine
         if (shift_pot_last[index] >= 0 || shift_absolute(index)) // an absolute one goes by the reading from its first move
             shift_turn(index, shift_pot_last[index] >= 0 ? (int)value - shift_pot_last[index] : 0, (int)value);
@@ -4236,7 +4373,8 @@ int main(void)
         } else
             free_shown_pot = -1;
         store_poll(now);
-        synth_route_poll(now);
+        if (!browse_editing)
+            synth_route_poll(now);
         cc_show(now);
         if (settings_press_at && (int32_t)(now - settings_press_at) >= HOLD_MS) {
             settings_press_at = 0;
