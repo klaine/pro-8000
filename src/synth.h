@@ -9,6 +9,8 @@
 #include "mod.h"
 #include "store.h"
 
+typedef enum { GLIDE_FIXED_RATE, GLIDE_FIXED_TIME, GLIDE_MODE_COUNT } glide_mode_t;
+
 typedef enum {
     LAYER_OFF,     // one sound on all 8 voices
     LAYER_SPLIT,   // layer 1 below the split note, layer 2 from it up; 4 voices each
@@ -134,6 +136,8 @@ void synth_set_voice_mode(int layer, int bits);
 // Drift: slow random wander of each voice's pitch and cutoff, 0-99
 int synth_drift(void);
 void synth_set_drift(int amount);
+glide_mode_t synth_glide_mode(void);
+void synth_set_glide_mode(glide_mode_t mode);
 // Scale quantize (bits: scale | root << 4, root 0-11 = C-B; scale 0 = off)
 enum { SCALE_OFF, SCALE_MAJOR, SCALE_MINOR, SCALE_DORIAN, SCALE_PHRYGIAN, SCALE_LYDIAN, SCALE_MIXOLYDIAN,
        SCALE_HARMONIC_MINOR, SCALE_PENTATONIC_MAJOR, SCALE_PENTATONIC_MINOR, SCALE_BLUES, SCALE_WHOLE_TONE,

@@ -37,6 +37,7 @@ typedef struct {
     uint8_t step_count[2][2];            // 1..16; 0 = not stored (before 0.6.3): the default pattern
     uint16_t switches; // bit s: switch s engaged (controls_on() sense), for the latching buttons
     uint8_t drift;     // 0-99
+    uint8_t glide_mode; // glide time/rate; 0 in older patches = fixed rate
     uint8_t morph;     // the morph target patch + 1; 0 = none
     uint8_t scale;     // scale | root << 4
     uint8_t voice_mode; // layer 1 mode | priority << 2, layer 2 the same << 4

@@ -149,6 +149,8 @@ typedef struct {
     uint8_t velocity;
     uint32_t started; // allocation order
     float pitch;      // gliding note, in semitones (MIDI note numbers)
+    float glide_from, glide_progress;
+    uint8_t glide_note;
     float random;     // -1..1, new for every note
     float pressure;   // poly aftertouch, 0..1
     float drift[2], drift_to[2], drift_timer; // pitch and cutoff wander, -1..1
@@ -191,6 +193,7 @@ static int cc_number[2] = {11, 2};                                // CC A / B: e
 static int bend_range = BEND_DEFAULT, detune = DETUNE_DEFAULT;
 static uint8_t voice_mode[LAYERS], priority[LAYERS]; // VOICE_* and PRIORITY_* (synth.h)
 static int drift_amount;                             // 0..99
+static glide_mode_t glide_mode;
 static uint8_t scale, scale_root;                    // SCALE_* (0 off), root 0..11 (C..B)
 static float morph_param[LAYERS][PARAM_COUNT];       // the morph target's knob values
 static int morph_loaded, morph_target; // the target patch + 1, 0 = none
@@ -644,6 +647,20 @@ void synth_set_voice_mode(int layer, int bits)
 
 int synth_drift(void) { return drift_amount; }
 void synth_set_drift(int amount) { drift_amount = amount < 0 ? 0 : amount > 99 ? 99 : amount; }
+glide_mode_t synth_glide_mode(void) { return glide_mode; }
+void synth_set_glide_mode(glide_mode_t mode)
+{
+    if (mode >= GLIDE_MODE_COUNT)
+        mode = GLIDE_FIXED_RATE;
+    if (glide_mode == mode)
+        return;
+    glide_mode = mode;
+    for (int v = 0; v < VOICE_COUNT; v++) {
+        voices[v].glide_note = voices[v].note;
+        voices[v].glide_from = voices[v].pitch;
+        voices[v].glide_progress = 0;
+    }
+}
 
 int synth_scale(void) { return scale | scale_root << 4; }
 void synth_set_scale(int bits)
@@ -1078,6 +1095,7 @@ void synth_apply_patch(const patch_t *patch)
         if (priority[l] > PRIORITY_HIGH) priority[l] = PRIORITY_LAST;
     }
     synth_set_drift(patch->drift);
+    synth_set_glide_mode((glide_mode_t)patch->glide_mode);
     synth_set_scale(patch->scale);
     bend_range = patch->bend_range ? patch->bend_range : BEND_DEFAULT; // 0: not stored (before 0.7.1)
     detune = patch->detune ? patch->detune - 1 : DETUNE_DEFAULT;
@@ -1139,6 +1157,7 @@ void synth_capture_patch(patch_t *patch)
     patch->split = (uint8_t)split_note;
     patch->voice_mode = (uint8_t)(voice_mode[0] | priority[0] << 2 | voice_mode[1] << 4 | priority[1] << 6);
     patch->drift = (uint8_t)drift_amount;
+    patch->glide_mode = (uint8_t)glide_mode;
     patch->morph = (uint8_t)morph_target;
     patch->scale = (uint8_t)synth_scale();
     patch->bend_range = (uint8_t)bend_range;
@@ -1251,8 +1270,12 @@ static void gate_on(voice_t *x, uint8_t note, uint8_t velocity, int retrigger)
     x->random = random_signed();
     x->pressure = 0;
     x->arp_position = arp_position;
-    if (was_silent)
+    if (was_silent) {
         x->pitch = note; // glide only from a sounding note
+        x->glide_note = note;
+        x->glide_from = note;
+        x->glide_progress = 1;
+    }
     if (retrigger || was_silent) {
         x->fresh = 1;
         if (!keys_restart_lfos(layer_of((int)(x - voices))))
@@ -1428,8 +1451,12 @@ static void chord_gate_on(int layer, int v, uint8_t key, int slot, int n, uint8_
         if (was)
             voice_note_out(x, old, 0, 64);
         voice_note_out(x, pitch[0], 1, velocity);
-        if (silent)
+        if (silent) {
             x->pitch = pitch[0]; // as gate_on() would have: glide only from a sounding note
+            x->glide_note = pitch[0];
+            x->glide_from = pitch[0];
+            x->glide_progress = 1;
+        }
     }
 }
 
@@ -2935,7 +2962,7 @@ void synth_update(float dt)
             fast_routes[l] |= fast_route(x, route_via[owner][r]);
             uses_env34[l] |= x->source == SRC_ENV3 || x->source == SRC_ENV4 || via == SRC_ENV3 || via == SRC_ENV4;
         }
-        float glide = synth_knob_glide_s(p[POT_GLIDE]); // time constant, s
+        float glide = synth_knob_glide_s(p[POT_GLIDE]); // the GLIDE knob's time value, s
         lp[l] = (layer_params_t){
             .coarse_a = synth_knob_tune_value(l, 0, p[POT_FREQ_A]),
             .coarse_b = synth_knob_tune_value(l, 1, p[POT_FREQ_B]),
@@ -3003,7 +3030,7 @@ static void voice_slow(int v, float dt)
         voice_t *x = &voices[v];
         int l = layer_of(v);
         const layer_params_t *q = &lp[l];
-        if (dt > 0)
+        if (dt > 0 && glide_mode == GLIDE_FIXED_RATE)
             x->pitch += ((float)x->note - x->pitch) * x->glide_k;
         if (drift_amount) { // a slow random walk: a new target every 0.4-2 s, approached smoothly
             x->drift_timer -= dt;
@@ -3029,6 +3056,23 @@ static void voice_slow(int v, float dt)
         // the terms the ticks build on (voice_cvs()); the fast routes they evaluate themselves
         float mod[DEST_COUNT] = {0};
         evaluate_routes(l, v, mod, 0);
+        if (dt > 0 && glide_mode == GLIDE_FIXED_TIME) {
+            if (x->glide_note != x->note) {
+                x->glide_note = x->note;
+                x->glide_from = x->pitch;
+                x->glide_progress = 0;
+            }
+            if (q->glide_s <= 0) {
+                x->pitch = x->note;
+                x->glide_progress = 1;
+            } else if (x->glide_progress < 1) {
+                float duration = q->glide_s * fast_exp2(4.0f * exp_mod(mod[DEST_GLIDE]));
+                x->glide_progress += dt / duration;
+                if (x->glide_progress > 1)
+                    x->glide_progress = 1;
+                x->pitch = x->glide_from + ((float)x->note - x->glide_from) * x->glide_progress;
+            }
+        }
         x->lfo_octaves[0] = exp_mod(mod[DEST_LFO_RATE]) * MOD_LFO_OCTAVES;
         x->lfo_octaves[1] = exp_mod(mod[DEST_LFO2_RATE]) * MOD_LFO_OCTAVES;
 
