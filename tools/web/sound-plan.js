@@ -26,7 +26,7 @@ const SETTINGS = ["lfo1Sync", "lfo1Trigger", "layers", "split", "keytrack", "lfo
   "midiSocket", "notesOut", "outChannel", "clockOut", "knobCc", "ccOutA", "ccOutB", "pcOut",
   // the panel (system-wide, 0.10.5): how long an edit stays on the display (0 as ever, 1 stay, 2-20 s), the
   // Sync Clock LED off the beat (1)
-  "displayHold", "quietBeat",
+  "displayHold", "quietBeat", "envScale",
   "envSelect", "presetMode", "patch", "morph"];
 const SET_ID = Object.fromEntries(SETTINGS.map((n, i) => [n, i]));
 const READ_ONLY = 4; // envSelect, presetMode, patch, morph: the end of the 54 reply
@@ -129,6 +129,7 @@ const JSON_SETTINGS = [
     [`env-tempo ${l}`, `envTempo${l}`, jBits(JN.envs)],
     ...[1, 2].map(m => [`macro ${l} ${m}`, `macro${l}${m}`, { dec: v => v - 99, enc: (x, k) => jInt(-99, 99).enc(x, k) + 99 }]),
   ]),
+  ["env-scale", "envScale", jOne(["standard", "gentle", "gentlest"])],
   ["bend", "bend", jInt(1, 12)], ["detune", "detune", jInt(0, 100)], ["unison-voices", "unisonVoices", jInt(2, 8)], ["drift", "drift", jInt(0, 99)],
   ["scale", "scale", jOne(["off", "major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "harmonic-minor",
     "pentatonic-major", "pentatonic-minor", "blues", "whole-tone", "chromatic"])],

@@ -130,6 +130,8 @@ def setting_line(key, value):
         check(v == "none" or all(e in ENVS for e in v.split(",")), name + ": " + v)
     elif name == "env-curve":
         check(len(w) == 3 and w[1] in LAYERS and w[2] in ENVS and v in ["analog", "linear", "swell"], "env-curve: %s %s" % (key, v))
+    elif name == "env-scale":
+        check(len(w) == 1 and v in ["standard", "gentle", "gentlest"], "env-scale: standard, gentle or gentlest, not " + v)
     elif name in ("env-delay", "env-hold"):
         check(len(w) == 3 and w[1] in LAYERS and w[2] in ENVS, name + ": " + key)
         in_range(value, 0, 99, name)

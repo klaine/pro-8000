@@ -60,6 +60,7 @@ typedef struct {
     uint16_t route_via[2][ROUTES];           // each route's Via (mod.h); 0 (older patches) = a number of 1 (0.9.5)
     int8_t route_fine[2][ROUTES];            // each route's tenths on its depth (mod.h); 0 (older patches) = none (0.9.5)
     uint8_t chord[2][CHORD_BYTES];           // per layer, chord memory's intervals and flags (synth.h); 0 (older patches) = none (0.10.0)
+    uint8_t env_time_scale;                   // 0 standard, 1 gentle, 2 gentlest; 0 in older patches
 } patch_t;
 
 typedef enum { SLOT_EMPTY, SLOT_OURS, SLOT_STOCK, SLOT_CORRUPT } slot_kind_t; // (SLOT_STOCK: no longer in slots)

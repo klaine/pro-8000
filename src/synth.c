@@ -90,7 +90,6 @@
 #define MOD_PW                0.5f
 #define MOD_LFO_OCTAVES       4.0f  // LFO rate
 
-#define ENV_CURVE_OCTAVES     12.0f // the time knobs' curve: 2^12 from the bottom to the top
 #define ATTACK_MAX_S          10.0f // also hold and rest, all from 0
 #define DECAY_MIN_S           0.003f
 #define DECAY_MAX_S           20.0f // decay and release, to -60 dB
@@ -226,6 +225,7 @@ static uint8_t env_cycle[LAYERS];    // ENV_CYCLE_* bits
 static uint8_t env_sync[LAYERS][4];  // amp, filter, Env 3, Env 4: 0 free, else the clock division + 1
 static uint8_t env_trigger[LAYERS], env_dahdsr[LAYERS]; // a bit per envelope
 static uint8_t env_curve[LAYERS];                       // 2 bits per envelope, ENV_CURVE_*
+static uint8_t env_time_scale;                          // one patch-wide mapping for all envelope time knobs
 static uint8_t env_delay[LAYERS][4], env_hold[LAYERS][4]; // 0-99
 static uint8_t env_count[LAYERS][4];                      // cycles, 0 = endless
 static uint8_t env_tempo[LAYERS];                         // a bit per envelope: stage times in note values
@@ -538,6 +538,12 @@ void synth_set_env_curve(int layer, int bits)
         if ((bits >> 2 * e & 3) >= ENV_CURVE_COUNT)
             bits &= ~(3 << 2 * e);
     env_curve[layer] = (uint8_t)bits;
+}
+
+int synth_env_time_scale(void) { return env_time_scale; }
+void synth_set_env_time_scale(int scale)
+{
+    env_time_scale = (uint8_t)(scale >= 0 && scale < ENV_TIME_SCALE_COUNT ? scale : ENV_TIME_SCALE_STANDARD);
 }
 
 int synth_lfo2_dests(int layer) { return lfo2_dests[layer]; }
@@ -1019,6 +1025,7 @@ void synth_apply_patch(const patch_t *patch)
             lfo_pattern[LFO_ID(l, w)] = count ? patch->step_pattern[l][w] : LFO_DEFAULT_PATTERN;
         }
     }
+    synth_set_env_time_scale(patch->env_time_scale);
     for (int i = 0; i < PARAM_COUNT; i++) {
         latched[i] = i == POT_MASTER_VOL && (latched[i] || !pots_primed); // M VOL: where its knob is, unless Shift took it
         pickup_side[i] = 0;
@@ -1124,6 +1131,7 @@ void synth_capture_patch(patch_t *patch)
             patch->step_pattern[l][w] = lfo_pattern[LFO_ID(l, w)];
         }
     }
+    patch->env_time_scale = env_time_scale;
     patch->switches = 0;
     for (int s = 0; s < SWITCH_COUNT; s++)
         if ((s <= SWITCH_UNISON || s == SWITCH_SYNC) && sw((switch_t)s)) // the latching buttons only
@@ -2060,11 +2068,14 @@ int synth_any_gate(void)
 
 // --- modulation ---
 
-// A time knob (0..1) → seconds, from `min` to `max` along the curve described at the top
+// A time knob (0..1) → seconds, from `min` to `max`; each gentler mode reduces the exponential span without changing
+// either endpoint.
 static float knob_time(float knob, float min, float max)
 {
-    static const float span = 4095.0f; // 2^ENV_CURVE_OCTAVES - 1
-    return min + (max - min) * (fast_exp2(knob * ENV_CURVE_OCTAVES) - 1.0f) / span;
+    static const float octaves[ENV_TIME_SCALE_COUNT] = {12.0f, 8.0f, 5.0f};
+    static const float span[ENV_TIME_SCALE_COUNT] = {4095.0f, 255.0f, 31.0f};
+    int scale = env_time_scale < ENV_TIME_SCALE_COUNT ? env_time_scale : ENV_TIME_SCALE_STANDARD;
+    return min + (max - min) * (fast_exp2(knob * octaves[scale]) - 1.0f) / span[scale];
 }
 
 float synth_env_time(int stage, float knob, int cycling)
