@@ -155,6 +155,7 @@ static uint32_t now_ms_host;
 
 void panel_gpio_init(void) {}
 uint8_t panel_init(void) { return 0x70; }
+void panel_set_brightness(uint8_t level) { (void)level; }
 
 void panel_write_range(const uint8_t ram[PANEL_RAM_BYTES], int first, int count)
 {

@@ -1093,7 +1093,7 @@ Shift + 1-9 goes to a page of the settings menu instead.
 | 6 | `tEnP`: the internal clock's tempo (also tapping Sync Clock) | 30-300 BPM |
 | 7 | `InIt`: your init patch, what a held Perf loads | `nonE` (the built-in sound), `P  1` … `P128` |
 | 8 | `dIn`: MIDI out (Arp Up-Dn: `nOtE`, `CH.ou`, `CL.ou`, `Pt.CC`, `PC.ou`; see MIDI out) | `tHru`, `Out`, `nErG`; `OFF`, `In`, `PLAY`; `FoL`, 1-16; `OFF`, `on` |
-| 9 | `diSP`: how long a knob's or a button's value stays on the display | `Auto` (as ever, a second or so), `StAY` (until something else shows), 2-20 s |
+| 9 | `diSP`: how long an edit stays on the display; press 9 again for `dBrt`, display/LED brightness | `Auto`, `StAY`, 2-20 s; brightness 0-9 (dimmest-brightest) |
 | 0 | `bEAt`: the Sync Clock LED on the beat | `on`, `OFF` |
 
 Perf and Rec do nothing while it's open.
@@ -1103,6 +1103,9 @@ tenth. With `StAY` it stays until something else shows, and with seconds it stay
 Messages (`donE`, `PAnC`, `HoLd`) and menus go as ever. VALUE fine-adjusts a knob's value for as long as it shows: with
 `StAY` until something else shows (a button, a message, a loaded patch), and only then does it step the patches again.
 
+Press system-menu key 9 again for `dBrt`, shared display and LED brightness from 0 (dimmest) to 9 (brightest,
+the default). The display and LEDs share the same driver, so they cannot be adjusted independently.
+
 **Your init patch:** with a slot chosen here (or by Rec, the slot, Perf), a held Perf loads that patch as a
 template: its sound, routes, layer settings and step sequence, but not its slot: the slot number stays where you
 were, and Rec, Rec saves there. That's the template's own slot if you were on it (as straight after Rec, the slot,
@@ -1111,7 +1114,7 @@ none), and Shift + Perf undoes it as any load. If the slot is empty, Perf gives 
 back to none.
 
 **System-wide settings** need no save: the MIDI channel, CC A / B, knob pickup, the clock source, the tempo, your
-init patch, the CC map, MIDI out, the display's hold and the beat LED. They take
+init patch, the CC map, MIDI out, the display's hold and brightness, and the beat LED. They take
 effect and read back at once, and the synth stores them about a second after the last change, so a knob sweep or a run
 of taps costs one write to the memory. Turning the power off inside that second loses the change. An update, an
 autotune, loading another patch, a save on memory never formatted or a format stores them straight away.

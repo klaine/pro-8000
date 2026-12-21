@@ -1352,6 +1352,26 @@ class SystemMenu(PanelTest):
         self.assertShows("nonE")
         self.assertEqual(self.s.settings()["init-patch"], 0)
 
+    def test_brightness_is_a_shared_setting_on_the_second_page_of_key_9(self):
+        self.open()
+        self.page("9", "diSP")
+        self.s.press("9")
+        self.assertShows("dBrt")
+        self.s.ms(800)
+        self.assertShows("   9")
+        self.s.turn(-1)
+        self.assertShows("   8")
+        self.s.setting("beat-led", 1)
+        self.s.ms(1100)
+
+        self.power_cycle()
+        self.open()
+        self.s.press("9", "9")
+        self.assertShows("dBrt")
+        self.s.ms(800)
+        self.assertShows("   8")
+        self.assertEqual(self.s.settings()["beat-led"], 1)
+
     def test_perf_and_rec_do_nothing(self):
         self.open()  # (key 8 is MIDI out from 0.10.0: MidiOut; 9 and 0 the panel's: DisplayHold)
         for key in ("PERF", "REC"):

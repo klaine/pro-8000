@@ -704,6 +704,8 @@ static const char *page_name(int page)
 {
     if (page == PAGE_SYS_OUT)
         return out_page_names[alt_page % OUT_PAGES];
+    if (page == PAGE_SYS_HOLD && alt_page)
+        return "dBrt";
     if (page >= PAGE_COUNT)
         return sys_page_names[page - PAGE_COUNT];
     if (page == PAGE_CYCLE)
@@ -1643,7 +1645,7 @@ static int sys_setting_count(int page)
     case PAGE_SYS_CC_A: case PAGE_SYS_CC_B: return 127; // controllers 1-127
     case PAGE_SYS_CLOCK: return 3;
     case PAGE_SYS_TEMPO: return 271; // 30-300 BPM
-    case PAGE_SYS_HOLD: return 21;  // as ever, stay, 2-20 s (1 s would be shorter than ever)
+    case PAGE_SYS_HOLD: return alt_page ? 10 : 21;
     case PAGE_SYS_BEAT: return 2;
     case PAGE_SYS_OUT: {
         static const uint8_t counts[OUT_PAGES] = {3, 3, 17, 2, 2, 2};
@@ -1668,7 +1670,7 @@ static int sys_setting_get(int page)
         return (bpm < 30 ? 30 : bpm > 300 ? 300 : bpm) - 30;
     }
     case PAGE_SYS_OUT: return host_setting_get(out_page_setting());
-    case PAGE_SYS_HOLD: return store_midi_out(STORE_DISPLAY_HOLD);
+    case PAGE_SYS_HOLD: return alt_page ? store_panel_brightness() : store_midi_out(STORE_DISPLAY_HOLD);
     case PAGE_SYS_BEAT: return !(store_midi_out(STORE_PANEL_FLAGS) & 1); // on: it blinks
     default: return store_init_patch();
     }
@@ -1686,8 +1688,18 @@ static void sys_setting_set(int page, int value)
     case PAGE_SYS_CLOCK: clock_set_source(value); break;
     case PAGE_SYS_TEMPO: clock_set_bpm((float)(value + 30)); break;
     case PAGE_SYS_OUT: host_setting_set(out_page_setting(), value); break;
-    case PAGE_SYS_HOLD: store_set_midi_out(STORE_DISPLAY_HOLD, value); break;
-    case PAGE_SYS_BEAT: store_set_midi_out(STORE_PANEL_FLAGS, !value); break;
+    case PAGE_SYS_HOLD:
+        if (alt_page) {
+            store_set_panel_brightness(value);
+            panel_set_brightness((uint8_t)((value * 15 + 4) / 9));
+        } else
+            store_set_midi_out(STORE_DISPLAY_HOLD, value);
+        break;
+    case PAGE_SYS_BEAT: {
+        int flags = store_midi_out(STORE_PANEL_FLAGS);
+        store_set_midi_out(STORE_PANEL_FLAGS, (flags & ~1) | !value);
+        break;
+    }
     default: store_set_init_patch(value); break;
     }
 }
@@ -1700,7 +1712,7 @@ static void sys_show_setting(int page)
         display_text("ALL");
     else if (page == PAGE_SYS_PICKUP || page == PAGE_SYS_BEAT)
         display_text(v ? "on" : "OFF");
-    else if (page == PAGE_SYS_HOLD && v < 2)
+    else if (page == PAGE_SYS_HOLD && !alt_page && v < 2)
         display_text(v ? "StAY" : "Auto");
     else if (page == PAGE_SYS_HOLD)
         display_number(v);
@@ -2578,6 +2590,8 @@ static void control_event(control_kind_t kind, int index, int32_t value)
             alt_page = 0;
         else if (page == PAGE_LFO_TRIGGER) // its key again: the mode or the one shot's cycles (Arp Up-Dn picks the LFO here)
             alt_page = !alt_page;
+        else if (page == PAGE_SYS_HOLD)
+            alt_page = !alt_page;
         if (page == PAGE_CYCLE)
             cycle_env = menu_page == PAGE_CYCLE ? (cycle_env + 1) % 4 : synth_env_select() ? synth_env_select() + 1 : 0;
         if (page >= 0 && page < PAGE_ALL) {
@@ -2889,7 +2903,11 @@ static int host_setting_set(int id, int value)
         cc_out_sent[id == SET_CC_OUT_B] = -1; // the value goes out again on the new number
         break;
     case SET_DISPLAY_HOLD: store_set_midi_out(STORE_DISPLAY_HOLD, value); break;
-    case SET_QUIET_BEAT: store_set_midi_out(STORE_PANEL_FLAGS, value); break;
+    case SET_QUIET_BEAT: {
+        int flags = store_midi_out(STORE_PANEL_FLAGS);
+        store_set_midi_out(STORE_PANEL_FLAGS, (flags & ~1) | value);
+        break;
+    }
     default:
         synth_set_lfo_shape((id - SET_SHAPE_L1_LFO1) / 2, (id - SET_SHAPE_L1_LFO1) % 2, value);
         break;
@@ -4081,6 +4099,7 @@ int main(void)
 
     panel_gpio_init();
     panel_init();
+    panel_set_brightness((uint8_t)((store_panel_brightness() * 15 + 4) / 9));
     display_led(LED_POWER, 1);
     show_edit_layer();
 
