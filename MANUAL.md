@@ -62,7 +62,7 @@ The display shows a knob's value while you turn it, in real units where it has o
 | FIL ENV AMT | semitones, signed (`-4.5`, `  18`) | ±72, squared: fine near the centre (25 % from the centre = 4.5, half = 18) |
 | PMOD FIL ENV | semitones (` 3.00`, ` 12.0`) | 0-48, squared (a quarter = 3, half = 12) |
 | LFO FREQ | Hz (` 1.60`), or the clock division when synced | 0.05-51 Hz, exponential |
-| GLIDE | time constant (` 150` ms, ` 1.25` s), `OFF` at the bottom | 2 ms-2 s |
+| GLIDE | rate time constant / Fixed Time duration (` 150` ms, ` 1.25` s), `OFF` at the bottom | 2 ms-2 s; mode at Settings key 0, Arp Up-Dn |
 | Envelope times | ms / s (see Envelopes) | |
 | PW A / B | 0-99 | the pulse is high for 5-95 % of the cycle, 50 a square; LFO → PW and routes can push it past 95 % to silence (at the bottom it stays a thin pulse: the oscillator's narrowest) |
 | everything else | 0-99 | |
@@ -390,6 +390,8 @@ sent while no host listened (the Start at power-up among it) is sent later: hold
   value is clearly past (a slow LFO doesn't flutter there). Notes past the MIDI range fold back by octaves.
 - **Drift** (Settings key 0 `drFt`, 0-99): each voice's pitch (up to 15 cents) and cutoff (up to a semitone) wander
   slowly at random, so stacked notes and unison breathe like an old poly.
+- **Glide mode** (Settings key 0, Arp Up-Dn to `GLId`; saved per patch): `rAtE` keeps the existing glide response;
+  `tInE` completes each glide in the GLIDE knob's selected time, independent of the pitch interval.
 - **Scale** (web page: scale and root): the pitch of each voice, with its common pitch modulation (LFO → Freq, LFO
   2 → pitch, routes to Pitch A + B), snaps to the scale. An S&H or drift LFO on pitch plays melodies; a sequence's
   transpositions stay in key. Keys off the scale snap too. Major, minor, Dorian, Phrygian, Lydian, Mixolydian,
@@ -1073,7 +1075,7 @@ time on a page with more than 20 values), and Settings closes it.
 | 7 | `bEnd`: pitch bend range | 1-12 semitones (default 2) |
 | 8 | `dEtU`: unison detune, cents between the outermost voices | 0-100 (default 14) |
 | 9 | `UOIC`: the edit layer's voice mode | `POLY`, `nono`, `LEG` |
-| 0 | `drFt`: drift | 0-99 |
+| 0 | `drFt`: drift (Arp Up-Dn: `GLId`, glide mode) | 0-99; `rAtE`, `tInE` |
 
 Settings live in the patch, so save the patch to keep them.
 

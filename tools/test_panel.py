@@ -1975,6 +1975,69 @@ class KnobValues(PanelTest):
         self.assertShows("PAnL")
 
 
+class GlideModes(PanelTest):
+    def set_glide_mode(self, mode):
+        self.s.press("SETTINGS", "0", "ARP_UP")
+        self.s.ms(750)
+        current = 0 if self.s.shows() == "RATE" else 1
+        if current != mode:
+            self.s.turn(1)
+        self.assertShows(("rAtE", "tInE")[mode])
+        self.s.press("SETTINGS")
+
+    def glide_fraction_ms(self, interval, fraction=0.9):
+        self.s.note(48)
+        self.s.ms(30)
+        voice = self.s.gated()[0]
+        start = self.s.cvs()[voice]
+        self.s.note(48 + interval)
+        target = start + interval * CV_PER_SEMITONE
+        for elapsed in range(3000):
+            self.s.ms(1)
+            if self.s.cvs()[voice] >= start + fraction * (target - start):
+                break
+        else:
+            self.fail(f"glide did not reach {fraction:.0%} of a {interval}-semitone interval")
+        self.s.note_off(48 + interval)
+        self.s.note_off(48)
+        self.s.ms(50)
+        return elapsed + 1
+
+    def test_fixed_time_finishes_short_and_wide_intervals_together(self):
+        self.s.no_routes()
+        self.s.setting("voice 1", 2)
+        self.s.param(0, "glide", 0x2000)
+        self.set_glide_mode(1)
+        short = self.glide_fraction_ms(1)
+        wide = self.glide_fraction_ms(12)
+        self.assertAlmostEqual(short, 58, delta=8)
+        self.assertAlmostEqual(wide, short, delta=5)
+
+    def test_fixed_rate_keeps_its_existing_time_constant(self):
+        self.s.no_routes()
+        self.s.setting("voice 1", 2)
+        self.s.param(0, "glide", 0x2000)
+        self.set_glide_mode(0)
+        elapsed = self.glide_fraction_ms(12, fraction=0.632)
+        self.assertAlmostEqual(elapsed, 64, delta=8)
+
+    def test_glide_mode_is_saved_per_patch(self):
+        self.set_glide_mode(1)
+        self.store_patch(5)
+        memory = self.s.memory()
+        self.assertEqual(memory[4 * 768 + 471], 1)
+
+        self.set_glide_mode(0)
+        self.store_patch(6)
+        memory = self.s.memory()
+        self.assertEqual(memory[5 * 768 + 471], 0)
+
+        self.s.request(0x5C, 0, 4)
+        self.set_glide_mode(1)
+        self.s.request(0x5C, 0, 5)
+        self.set_glide_mode(0)
+
+
 class Pickup(PanelTest):
     def setUp(self):
         super().setUp()

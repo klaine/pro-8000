@@ -710,6 +710,8 @@ static const char *page_name(int page)
         return cycle_names[alt_page][cycle_env];
     if (page == PAGE_LAYERS && alt_page)
         return "Lr.Uo";
+    if (page == PAGE_DRIFT && alt_page)
+        return "GLId";
     if (synth_lfo_select() && page == PAGE_LFO_SYNC)
         return "SYn2";
     if (page == PAGE_LFO_TRIGGER && alt_page)
@@ -750,6 +752,8 @@ static int setting_count(int page)
                                            ENV_MODE_COUNT,
                                            12, 101,           // bend 1-12 semitones, detune 0-100 cents
                                            3, 100};           // the edit layer's voice mode, drift 0-99
+    if (page == PAGE_DRIFT && alt_page)
+        return GLIDE_MODE_COUNT;
     if (page == PAGE_LFO_TRIGGER && alt_page)
         return 99; // 1-99 cycles
     if (page == PAGE_LAYERS && alt_page)
@@ -774,7 +778,7 @@ static int setting_get(int page)
     case PAGE_BEND: return synth_bend_range() - 1;
     case PAGE_DETUNE: return synth_detune();
     case PAGE_VOICE: return synth_voice_mode(synth_edit_layer()) & 3;
-    case PAGE_DRIFT: return synth_drift();
+    case PAGE_DRIFT: return alt_page ? synth_glide_mode() : synth_drift();
     case PAGE_CYCLE: {
         int layer = synth_env_edit_layer(cycle_env);
         if (alt_page == ENV_PAGE_TRIGGER)
@@ -819,7 +823,12 @@ static void setting_set(int page, int value)
         synth_set_voice_mode(layer, (synth_voice_mode(layer) & ~3) | value);
         break;
     }
-    case PAGE_DRIFT: synth_set_drift(value); break;
+    case PAGE_DRIFT:
+        if (alt_page)
+            synth_set_glide_mode((glide_mode_t)value);
+        else
+            synth_set_drift(value);
+        break;
     case PAGE_CYCLE: {
         int layer = synth_env_edit_layer(cycle_env), bit = 1 << cycle_env;
         if (alt_page == ENV_PAGE_TRIGGER) {
@@ -888,7 +897,10 @@ static void show_setting(int page)
         display_number(synth_bend_range());
     else if (page == PAGE_DETUNE)
         display_number(synth_detune());
-    else if (page == PAGE_DRIFT)
+    else if (page == PAGE_DRIFT && alt_page) {
+        static const char modes[GLIDE_MODE_COUNT][5] = {"rAtE", "tInE"};
+        display_text(modes[setting_get(page)]);
+    } else if (page == PAGE_DRIFT)
         display_number(synth_drift());
     else if (page == PAGE_VOICE) {
         static const char modes[3][5] = {"POLY", "nono", "LEG"};
@@ -2430,9 +2442,10 @@ static void control_event(control_kind_t kind, int index, int32_t value)
         return;
     }
     if (kind == CONTROL_BUTTON && index == BUTTON_ARP_UP && value && menu_open
-        && (menu_page == PAGE_CYCLE || menu_page == PAGE_LAYERS || menu_page == PAGE_SYS_OUT)) {
+        && (menu_page == PAGE_CYCLE || menu_page == PAGE_LAYERS || menu_page == PAGE_SYS_OUT
+            || menu_page == PAGE_DRIFT)) {
         // the envelope page: its mode, trigger, timing, curve, count; the layer page: the mode or the voice share;
-        // MIDI out's: the socket, notes, channel, clock, knob CCs, program changes
+        // key 0: Drift or the patch's glide mode; MIDI out's: socket, notes, channel, clock, knob CCs, program changes
         alt_page = menu_page == PAGE_CYCLE ? (alt_page + 1) % ENV_PAGES : menu_page == PAGE_SYS_OUT ? (alt_page + 1) % OUT_PAGES
                  : !alt_page;
         display_text(page_name(menu_page));
