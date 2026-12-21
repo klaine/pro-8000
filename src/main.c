@@ -150,7 +150,7 @@
 
 // PRO-800 SysEx: F0 00 20 32 00 01 24 00 <data> F7
 static const uint8_t sysex_header[] = {0xF0, 0x00, 0x20, 0x32, 0x00, 0x01, 0x24, 0x00};
-#define SYSEX_MAX 231 // the longest reply: every setting (54), 8 + 2 + 2 × SET_COUNT + 1
+#define SYSEX_MAX 233 // the longest reply: every setting (54), 8 + 2 + 2 × SET_COUNT + 1
 
 static volatile uint32_t ms_ticks;
 static int direct_mode;
@@ -658,7 +658,7 @@ static int save_patch(int n)
 // LFO pages set the LFO that Arp Up-Dn selects ("SYn2" / "trI2" for LFO 2).
 // Key 6 sets one envelope of the edit layer (pressing 6 again moves to the next envelope): its mode (ADSR, DAHDSR,
 // cycling free or synced), and Arp Up-Dn steps on to its trigger (key down or key up), its timing (seconds, or note
-// values at the tempo), its curve and its count of cycles. While the page is open, the ATT and DEC knobs set the envelope's delay and hold (DAHDSR) instead of the
+// values at the tempo), its curve, its count of cycles and the patch-wide time scale. While the page is open, the ATT and DEC knobs set the envelope's delay and hold (DAHDSR) instead of the
 // attack and decay. Arp Up-Dn on key 3 switches between the layer mode and how the two-layer modes share the voices
 // (layer 1 + layer 2, or automatic).
 enum { PAGE_LFO_SYNC, PAGE_LFO_TRIGGER, PAGE_LAYERS, PAGE_SPLIT, PAGE_KEYTRACK, PAGE_CYCLE, PAGE_BEND, PAGE_DETUNE,
@@ -691,10 +691,10 @@ static void sys_show_setting(int page);
 static const char page_names[PAGE_COUNT][5] = {"SYnC", "trIG", "LAYr", "SPLt", "trAC", "", "bEnd", "dEtU", "UOIC",
                                                 "drFt"};
 // Page 6's values for an envelope, in Arp Up-Dn's order
-enum { ENV_PAGE_MODE, ENV_PAGE_TRIGGER, ENV_PAGE_TIME, ENV_PAGE_CURVE, ENV_PAGE_COUNT, ENV_PAGES };
+enum { ENV_PAGE_MODE, ENV_PAGE_TRIGGER, ENV_PAGE_TIME, ENV_PAGE_CURVE, ENV_PAGE_COUNT, ENV_PAGE_SCALE, ENV_PAGES };
 static const char cycle_names[ENV_PAGES][4][6] = {{"En.A", "En.F", "En.3", "En.4"}, {"tr.A", "tr.F", "tr.3", "tr.4"},
                                                   {"tI.A", "tI.F", "tI.3", "tI.4"}, {"CU.A", "CU.F", "CU.3", "CU.4"},
-                                                  {"Cn.A", "Cn.F", "Cn.3", "Cn.4"}};
+                                                  {"Cn.A", "Cn.F", "Cn.3", "Cn.4"}, {"SCAL", "SCAL", "SCAL", "SCAL"}};
 static int cycle_env;  // the envelope page 6 shows (amp, filter, Env 3, Env 4)
 static int alt_page;   // pages 3 and 6: the value Arp Up-Dn has chosen: the voice share; ENV_PAGE_*; page 2: its key, the one shot's cycles
 // Page 6's modes: ADSR, DAHDSR, then cycling (free, then each clock division)
@@ -756,7 +756,7 @@ static int setting_count(int page)
         return VOICE_COUNT; // automatic, then layer 1's 1-7
     if (page == PAGE_CYCLE && alt_page) {
         static const int env_counts[ENV_PAGES] = {[ENV_PAGE_TRIGGER] = 2, [ENV_PAGE_TIME] = 2, [ENV_PAGE_CURVE] = ENV_CURVE_COUNT,
-                                                  [ENV_PAGE_COUNT] = 100};
+                                                  [ENV_PAGE_COUNT] = 100, [ENV_PAGE_SCALE] = ENV_TIME_SCALE_COUNT};
         return env_counts[alt_page];
     }
     return counts[page];
@@ -785,6 +785,8 @@ static int setting_get(int page)
             return synth_env_curve(layer) >> 2 * cycle_env & 3;
         if (alt_page == ENV_PAGE_COUNT)
             return synth_env_count(layer, cycle_env);
+        if (alt_page == ENV_PAGE_SCALE)
+            return synth_env_time_scale();
         return env_mode_get(layer, cycle_env);
     }
     default: return synth_split_note();
@@ -841,6 +843,10 @@ static void setting_set(int page, int value)
             synth_set_env_count(layer, cycle_env, value);
             break;
         }
+        if (alt_page == ENV_PAGE_SCALE) {
+            synth_set_env_time_scale(value);
+            break;
+        }
         env_mode_set(layer, cycle_env, value);
         break;
     }
@@ -862,6 +868,7 @@ static void show_setting(int page)
     if (page == PAGE_CYCLE) {
         static const char modes[ENV_MODE_CYCLE + 1][5] = {"AdSr", "dAHd", "CYCL"};
         static const char curves[ENV_CURVE_COUNT][5] = {"AnLG", "LIn", "SUEL"};
+        static const char time_scales[ENV_TIME_SCALE_COUNT][5] = {"Stnd", "Gent", "Gntl"};
         int v = setting_get(page);
         if (alt_page == ENV_PAGE_TRIGGER)
             display_text(v ? "UP" : "dn");
@@ -874,7 +881,9 @@ static void show_setting(int page)
                 display_number(v);
             else
                 display_text("LOOP");
-        } else
+        } else if (alt_page == ENV_PAGE_SCALE)
+            display_text(time_scales[v]);
+        else
             display_text(v > ENV_MODE_CYCLE ? lfo_division_name(v - ENV_MODE_CYCLE - 1) : modes[v]);
     } else if (page == PAGE_LFO_TRIGGER && alt_page) {
         display_number(setting_get(page) + 1);
@@ -2682,12 +2691,13 @@ typedef enum {
     SET_MIDI_SOCKET, SET_NOTES_OUT, SET_OUT_CHANNEL, SET_CLOCK_OUT, SET_KNOB_CC, SET_CC_OUT_A, SET_CC_OUT_B, SET_PC_OUT,
     // the panel (system-wide, 0.10.5): how long an edit stays on the display (0 as ever, 1 until something else
     // shows, 2-20 seconds; #61) and the Sync Clock LED off the beat (1; #53). The read-only ones move up by two
-    SET_DISPLAY_HOLD, SET_QUIET_BEAT,
+    SET_DISPLAY_HOLD, SET_QUIET_BEAT, SET_ENV_SCALE,
     SET_WRITABLE,                                       // read-only from here
     SET_ENV_SELECT = SET_WRITABLE, SET_PRESET_MODE, SET_CURRENT_PATCH, SET_MORPH, SET_COUNT // morph: set with 44
 } host_setting_t;
 _Static_assert(8 + 2 + 2 * SET_COUNT + 1 <= SYSEX_MAX, "the settings reply fits");
 _Static_assert(SET_INIT_PATCH == 95, "the tools and the page number the settings: 95 is init-patch (NOTES, the 0.10.0 plan)");
+_Static_assert(SET_ENV_SCALE == 106, "the tools and the page number the patch's envelope time scale");
 
 _Static_assert(SET_MIDI_SOCKET == SET_OUT_FIRST && SET_PC_OUT == SET_OUT_FIRST + 7, "key 8's pages name these ids");
 #include "params.h" // after the SET_* ids, which its table names
@@ -2753,6 +2763,7 @@ static int host_setting_get(int id)
     case SET_PC_OUT: return store_midi_out(STORE_OUT_FLAGS) >> 4 & 1;
     case SET_DISPLAY_HOLD: return store_midi_out(STORE_DISPLAY_HOLD);
     case SET_QUIET_BEAT: return store_midi_out(STORE_PANEL_FLAGS) & 1;
+    case SET_ENV_SCALE: return synth_env_time_scale();
     case SET_MORPH: return synth_morph_target();
     case SET_ENV_SELECT: return synth_env_select();
     case SET_PRESET_MODE: return preset_mode;
@@ -2780,7 +2791,7 @@ static int host_setting_set(int id, int value)
         [SET_ARP_RANGE] = ARP_RANGE_MAX + 1, [SET_ARP_EXTEND] = ARP_EXTEND_COUNT, [SET_ARP_CHAOS] = ARP_CHAOS_MAX + 1,
         [SET_INIT_PATCH] = PATCH_COUNT + 1, [SET_MIDI_SOCKET] = 3, [SET_NOTES_OUT] = 3, [SET_OUT_CHANNEL] = 17,
         [SET_CLOCK_OUT] = 2, [SET_KNOB_CC] = 2, [SET_CC_OUT_A] = 128, [SET_CC_OUT_B] = 128, [SET_PC_OUT] = 2,
-        [SET_DISPLAY_HOLD] = 21, [SET_QUIET_BEAT] = 2,
+        [SET_DISPLAY_HOLD] = 21, [SET_QUIET_BEAT] = 2, [SET_ENV_SCALE] = ENV_TIME_SCALE_COUNT,
     };
     if (id < 0 || id >= SET_WRITABLE || value < 0 || value >= counts[id] || (id == SET_UNISON_VOICES && value < 2))
         return 0;
@@ -2890,6 +2901,7 @@ static int host_setting_set(int id, int value)
         break;
     case SET_DISPLAY_HOLD: store_set_midi_out(STORE_DISPLAY_HOLD, value); break;
     case SET_QUIET_BEAT: store_set_midi_out(STORE_PANEL_FLAGS, value); break;
+    case SET_ENV_SCALE: synth_set_env_time_scale(value); break;
     default:
         synth_set_lfo_shape((id - SET_SHAPE_L1_LFO1) / 2, (id - SET_SHAPE_L1_LFO1) % 2, value);
         break;

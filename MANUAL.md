@@ -623,10 +623,15 @@ amp envelopes. Env 3 and Env 4 do nothing until a mod route uses them. Keyboard 
 While you turn a time knob the display shows the time: milliseconds as a whole number (` 150`), seconds with a
 point (` 1.25`, ` 12.5`).
 
-| Knob position | 0 | 10 % | 25 % | 50 % | 75 % | 100 % |
+| Knob position (Standard) | 0 | 10 % | 25 % | 50 % | 75 % | 100 % |
 |---|---|---|---|---|---|---|
 | Attack | instant | 3 ms | 17 ms | 154 ms | 1.25 s | 10 s |
 | Decay, release | 3 ms | 9 ms | 37 ms | 311 ms | 2.5 s | 20 s |
+
+The patch-wide **envelope time scale** keeps these endpoints but spreads longer times further across the knob:
+`Standard` is the original curve; `Gentle` and `Gentlest` make the change progressively more even without making
+it linear. At the middle of the knob, an attack is about 154 ms, 588 ms or 1.50 s, respectively. It applies to all
+four envelopes and their seconds-based delay, hold and cycling times; note-value timing is unchanged.
 
 Decay and release times are how long the fall takes to reach −60 dB, so a release showing 2 s is gone at 2 s.
 The attack has the concave shape of an analog envelope: it shoots up first and eases into the top. Decay and
@@ -650,7 +655,7 @@ that moment, and the knobs and other routes update once a pass.
 ### Envelope modes, triggers, curves, delay and hold
 
 Settings → key 6 sets one envelope: `En.A` (amp), `En.F` (filter), `En.3` or `En.4`. It opens on the envelope the
-filter ADSR knobs edit, or amp; press 6 again for the next one. Arp Up-Dn steps through the envelope's five values,
+filter ADSR knobs edit, or amp; press 6 again for the next one. Arp Up-Dn steps through the envelope's six values,
 and from the last back to the first:
 
 | Page | VALUE |
@@ -660,6 +665,7 @@ and from the last back to the first:
 | `tI.A` … timing | `SEC` (the time knobs in seconds, the default) or `SYnC` (in note values at the tempo, below) |
 | `CU.A` … curve | `AnLG`, `LIn`, `SUEL` |
 | `Cn.A` … cycles | `LOOP` (endless, the default) or `1` … `99`: how many cycles a cycling envelope runs |
+| `SCAL` … time scale | `Stnd` (original), `Gent`, `Gntl` (gentlest); shared by all envelopes and stored with the patch |
 
 - **Delay and hold:** while page 6 is open, the ATT knob sets the envelope's delay (`dLY`) and the DEC knob its hold
   (`HoLd`), each 0-10 s on the attack's curve, by how far you turn them; the display shows the time. Meanwhile those
@@ -682,7 +688,8 @@ and from the last back to the first:
   each stage covers full scale in its time, so a release from half way takes half of it) or `SUEL` (swell: an attack
   that starts slowly and rises faster, the analog decay and release).
 
-All of these are per layer and stored in the patch. On the web page, each envelope has a Mode menu, a Trigger menu
+The mode, trigger, timing, curve and cycle count are per layer and stored in the patch. The time scale is patch-wide
+and stored with it. On the web page, each envelope has a Mode menu, a Trigger menu
 (Key down / Key up), a Timing menu (Seconds / Note values), a Curve menu, Delay and Hold knobs in DAHDSR mode and a
 Cycles knob while it cycles.
 

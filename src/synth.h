@@ -192,6 +192,12 @@ enum { ENV_CURVE_ANALOG, ENV_CURVE_LINEAR, ENV_CURVE_SWELL, ENV_CURVE_COUNT };
 int synth_env_curve(int layer);
 void synth_set_env_curve(int layer, int bits);
 
+// Patch-wide envelope time-knob curve: standard (12 octaves), gentle (8), or gentlest (5). Zero is the original
+// mapping and the value in patches made before this setting existed.
+enum { ENV_TIME_SCALE_STANDARD, ENV_TIME_SCALE_GENTLE, ENV_TIME_SCALE_GENTLEST, ENV_TIME_SCALE_COUNT };
+int synth_env_time_scale(void);
+void synth_set_env_time_scale(int scale);
+
 // Synced cycling per envelope (0 amp, 1 filter, 2 Env 3, 3 Env 4): 0 free, else an LFO clock division + 1. Synced,
 // the cycle lasts that division and the four knobs share it out.
 int synth_env_sync(int layer, int env);

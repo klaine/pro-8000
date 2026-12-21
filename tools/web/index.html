@@ -568,6 +568,7 @@
         <li data-needs="envCount">Curve: <kbd>Arp Up-Dn</kbd> again <code class="lcd">CU.A</code>…, <kbd>VALUE</kbd>: <code class="lcd">AnLG</code> <code class="lcd">LIn</code> <code class="lcd">SUEL</code>.</li>
         <li data-unless="envCount">Curve: on that page <kbd>Arp Up-Dn</kbd> <code class="lcd">CU.A</code>…, <kbd>VALUE</kbd>: <code class="lcd">AnLG</code> <code class="lcd">LIn</code> <code class="lcd">SUEL</code>.</li>
         <li data-needs="envCount">Cycles: <kbd>Arp Up-Dn</kbd> again <code class="lcd">Cn.A</code>…, <kbd>VALUE</kbd>: <code class="lcd">LOOP</code> or 1-99 (then it rests; from key up it ends).</li>
+        <li data-needs="envScale">Time scale: <kbd>Arp Up-Dn</kbd> again <code class="lcd">SCAL</code>, <kbd>VALUE</kbd>: <code class="lcd">Stnd</code>, <code class="lcd">Gent</code>, <code class="lcd">Gntl</code>. Shared by all envelopes and stored with the patch.</li>
       </ol>
       <p class="dim small"><span data-needs="envCount">Key up: the envelope runs when the key is let go (attack, decay for its time, release; cycling: its cycles) and fades at the next key.</span><span data-unless="envCount">Key up: the envelope runs when the key is let go (attack, decay for its time, release) and fades at the next key; cycling takes it over.</span> Cycling knobs: ATT rise, SUS hold, DEC fall, REL rest; synced, the four are shares of the division (shown in %).</p>
     </section>
@@ -1502,8 +1503,11 @@ function setCycleShare(bit, stage, share) {
   knobs.forEach((knob, k) => { if (k !== me) setParam(knob, shares[k] / top); });
   setParam(knobs[me], shares[me] / top); // last: the screen says this one
 }
-// the firmware's curve (synth.c knob_time): an exponential offset to start at the minimum
-const knobTime = (k, min, max) => min + (max - min) * (2 ** (k * 12) - 1) / 4095;
+// the firmware's curve (synth.c knob_time): each gentler choice reduces the exponential span, not the endpoints
+const knobTime = (k, min, max) => {
+  const octaves = [12, 8, 5][settings && settings.envScale || 0];
+  return min + (max - min) * (2 ** (k * octaves) - 1) / (2 ** octaves - 1);
+};
 function envTime(stage, k, cyc) {
   if (stage === 0 || (cyc && stage >= 2)) return knobTime(k, 0, 10); // attack, hold, rest
   if (stage === 2) return -1;                                          // sustain: a level
@@ -2311,7 +2315,7 @@ function copyButton(title, onclick) {
 // An envelope's mode menu (ADSR / DAHDSR / cycle / synced cycle), its trigger (key down or up), its curve, its delay
 // and hold knobs (shown for DAHDSR) or its count of cycles (shown when cycling), and its copy-from-the-other-layer
 // button, for the envelope env() names now (the faceplate's filter section follows the Env select switch)
-function envTools(env) {
+function envTools(env, includeTimeScale = false) {
   const E = typeof env === "function" ? env : () => env;
   const modes = [...ENV_MODES_FIXED, "Cycle (free)", ...DIVISIONS.map(x => "Cycle · " + x)];
   const mode = settingSelect("", modes, () => {
@@ -2349,6 +2353,12 @@ function envTools(env) {
     setSetting(SET_ID[key], settings[key] & ~(3 << 2 * e) | v << 2 * e);
   }, "the stages' shapes: Analog (an RC attack, exponential decay and release), Linear (straight lines), Swell (an " +
      "attack that starts slowly and rises faster)");
+  const timeScale = settingSelect("Time scale", ["Standard", "Gentle", "Gentlest"],
+    () => settings && settings.envScale, v => {
+      touch("Envelope time scale", ["Standard", "Gentle", "Gentlest"][v]);
+      setSetting(SET_ID.envScale, v);
+    }, "Patch-wide envelope time-knob response. Standard preserves the original mapping; gentler modes keep the same endpoints.");
+  paints.push(() => { timeScale.hidden = !includeTimeScale || !feature("envScale"); });
   const extraText = u => { const v = Math.round(u * 99); if (settings && envTempo(E()[1])) return noteName(noteStep(v / 99));
     const t = extraTime(v); return t === 0 ? "0 ms" : seconds(t); };
   const extras = h("div", { class: "env-extra" },
@@ -2368,8 +2378,11 @@ function envTools(env) {
   });
   const copy = copyButton("copy this envelope from the other layer", () => copyEnvelope(E()[1], E()[0]));
   paints.push(() => { copy.hidden = linkOn(E()[1]); });
+  const toolItems = [mode, trigger, timing, curve];
+  if (includeTimeScale) toolItems.push(timeScale);
+  toolItems.push(copy, linkChip(() => E()[1], "envelope"));
   return h("div", { class: "env-tools-wrap" },
-    h("div", { class: "env-tools" }, mode, trigger, timing, curve, copy, linkChip(() => E()[1], "envelope")),
+    h("div", { class: "env-tools" }, ...toolItems),
     extras, counts);
 }
 function envSection(env) {
@@ -3394,7 +3407,7 @@ function buildPanel() {
       pflex(
         velocityKnob(DEST_VCA, "Velocity → VCA", 0, "How much softer a soft note plays, 0 to 99: level = 1 - (1 - velocity) × depth, so at 70 velocity 127 plays at full and 64 at about 0.65. It's the edit layer's route in the mod matrix below: 5 s at 0 removes it, turning up adds it, a double-click takes it off. On the synth, from 0.9.4: Shift + M VOL (VE.A)."),
         prow(knob(P.AMP_ATT, "Attack"), knob(P.AMP_DEC, "Decay"), knob(P.AMP_SUS, "Sustain"), knob(P.AMP_REL, "Release")),
-        h("div", { class: "env-side" }, viz("env", drawEnv(1)), envTools(ENVS[1])))),
+        h("div", { class: "env-side" }, viz("env", drawEnv(1)), envTools(ENVS[1], true)))),
     h("div", { class: "loose loose-vol" }, knob(P.VOL, "Volume")));
   // what the editor adds, below
   const matrix = document.querySelector("#tab-matrix section");

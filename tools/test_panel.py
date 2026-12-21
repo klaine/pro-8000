@@ -2644,11 +2644,27 @@ class SettingsMenu(PanelTest):
 
     def test_envelope_page_alternates(self):
         self.open("6")
-        for name, value in (("tr.A", "dn"), ("tI.A", "SEC"), ("CU.A", "AnLG"), ("Cn.A", "LOOP")):
+        for name, value in (("tr.A", "dn"), ("tI.A", "SEC"), ("CU.A", "AnLG"), ("Cn.A", "LOOP"), ("SCAL", "Stnd")):
             self.s.press("ARP_UP")
             self.assertShows(name)
             self.s.ms(700)
             self.assertShows(value)
+
+    def test_envelope_time_scale_is_patch_wide_and_saved(self):
+        self.open("6")
+        for _ in range(5):
+            self.s.press("ARP_UP")
+        self.assertShows("SCAL")
+        self.s.ms(700)
+        self.assertShows("Stnd")
+        self.s.turn(2)
+        self.assertShows("Gntl")
+        self.assertEqual(self.s.settings()["env-scale"], 2)
+
+        self.s.request(0x5D, 0, 127)  # save the test patch in the simulator's P128
+        self.s.setting("env-scale", 0)
+        self.s.request(0x5C, 0, 127)
+        self.assertEqual(self.s.settings()["env-scale"], 2)
 
     def test_envelope_modes(self):
         self.open("6")
@@ -5757,6 +5773,8 @@ class MoreNames(PanelTest):
         self.s.press("6")
         self.assertShows("Cn.3", "the next envelope, on the same page")
         self.s.press("ARP_UP")
+        self.assertShows("SCAL", "the patch-wide scale follows the envelope pages")
+        self.s.press("ARP_UP")
         self.assertShows("En.3", "the last page wraps to the first")
         self.s.press("6", "ARP_UP", "ARP_UP")
         self.assertShows("tI.4")
@@ -5841,6 +5859,14 @@ class EnvelopeTimes(PanelTest):
         self.s.pot("FIL_ATT", 0.5)
         self.assertShows(" 154")
         self.s.let_go("SHIFT")
+
+    def test_gentler_scales_keep_endpoints_and_change_the_middle(self):
+        for mode, middle in ((1, " 589"), (2, " 1.50")):
+            with self.subTest(mode=mode):
+                self.s.setting("env-scale", mode)
+                self.assertKnob("AMP_ATT", 0.0, "   0")
+                self.assertKnob("AMP_ATT", 0.5, middle)
+                self.assertKnob("AMP_ATT", 1.0, " 10.0")
 
 
 class MidiPlaying(PanelTest):
@@ -10468,6 +10494,20 @@ class WebSmallThings(unittest.TestCase):
         for why in out["bad"]:
             self.assertIsNotNone(why)
 
+    def test_envelope_time_scale_in_the_preset_format(self):
+        out = run_node(source("tools", "web", "sound-plan.js") + NODE_DRIVER % """
+        const preset = { settings: { "env-scale": "gentlest" } };
+        const plan = planSound(preset, () => true);
+        const old = planSound(preset, name => name !== "envScale");
+        let bad = null;
+        try { planSound({ settings: { "env-scale": "linear" } }, () => true); } catch (e) { bad = e.message; }
+        report({ setting: plan.messages.find(m => m[0] === 0x7D && m[1] === 106),
+          oldWarning: old.warnings, bad });
+        """)
+        self.assertEqual(out["setting"], [0x7D, 106, 0, 2])
+        self.assertEqual(out["oldWarning"], ["\"env-scale\": this firmware hasn't got it"])
+        self.assertIn("standard gentle gentlest", out["bad"])
+
     def test_an_import_reads_the_map_first(self):
         """The page's Import diffs against the map as the synth has it now, not one it read earlier."""
         page = source("tools", "web", "index.html")
@@ -13252,6 +13292,13 @@ class PresetBundle(unittest.TestCase):
     def test_edges_pass(self):
         run, _ = self.bundle({"slot": 1, "name": "A"}, {"slot": 128, "name": "1234567890123456"}, {"slot": 2, "name": "a b~"})
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_preset_plan_accepts_only_patch_envelope_scales(self):
+        plan = load_plan_py()
+        self.assertEqual(plan.setting_line("env-scale", "gentlest"), "set env-scale gentlest")
+        for value in ("linear", 3):
+            with self.subTest(value=value), self.assertRaises(plan.Bad):
+                plan.setting_line("env-scale", value)
 
     def test_a_bad_one_fails(self):
         for bad, says in (({"slot": 0, "name": "x"}, "slot"), ({"slot": 129, "name": "x"}, "slot"), ({"slot": "1", "name": "x"}, "slot"), ({"slot": True, "name": "x"}, "slot"),
