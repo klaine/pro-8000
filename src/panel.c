@@ -9,7 +9,7 @@
 
 #define HT_CMD_OSC_ON     0x21
 #define HT_CMD_DISPLAY_ON 0x81 // blink off
-#define HT_CMD_DIM_MAX    0xEF
+#define HT_CMD_DIM        0xE0
 #define HT_ADDR_RAM       0x00
 #define HT_ADDR_KEYS      0x40
 #define HT_ADDR_INT_FLAG  0x60
@@ -110,8 +110,15 @@ uint8_t panel_init(void)
         return 0;
     ht_command(HT_CMD_OSC_ON);
     ht_command(HT_CMD_DISPLAY_ON);
-    ht_command(HT_CMD_DIM_MAX);
+    panel_set_brightness(15);
     return ht_addr;
+}
+
+void panel_set_brightness(uint8_t level)
+{
+    if (level > 15)
+        level = 15;
+    ht_command((uint8_t)(HT_CMD_DIM | level));
 }
 
 void panel_write(const uint8_t ram[PANEL_RAM_BYTES]) { panel_write_range(ram, 0, PANEL_RAM_BYTES); }

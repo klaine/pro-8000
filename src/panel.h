@@ -10,6 +10,8 @@
 void panel_gpio_init(void);
 // Probes 0x70-0x77 and sets the driver up. Returns the address found, or 0.
 uint8_t panel_init(void);
+// Sets the HT16K33's shared display/LED brightness, 0 (dimmest) to 15 (brightest).
+void panel_set_brightness(uint8_t level);
 void panel_write(const uint8_t ram[PANEL_RAM_BYTES]);
 // Writes only display RAM bytes first .. first + count - 1: at 50 kHz each byte is about 0.2 ms.
 void panel_write_range(const uint8_t ram[PANEL_RAM_BYTES], int first, int count);
