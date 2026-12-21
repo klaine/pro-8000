@@ -4855,6 +4855,7 @@ class Browse(PanelTest):
         for dest in (3, 13, 15):
             self.s.request(0x56, 0, 4, dest, 0, 99 + 20)
         self.assertEqual(len(self.s.routes()), 3)
+        self.original_routes = self.s.routes()
 
     def test_hold_opens_with_a_steady_led(self):
         self.s.hold("ASSIGN")
@@ -4912,7 +4913,67 @@ class Browse(PanelTest):
         self.s.turn(1)
         self.assertRegex(self.s.shows(), r"\d")
         self.s.press("ASSIGN")
+        self.assertShows("nod1", "a short press returns to the selected route")
+        self.s.turn(1)
+        self.assertShows("nod2", "VALUE browses again")
+        self.s.hold("ASSIGN")
+        self.s.ms(650)
+        self.s.let_go("ASSIGN")
         self.assertShows("P  1")
+
+    def test_direct_knobs_edit_the_selected_route_without_changing_noise(self):
+        noise = self.s.params()["noise"]
+        self.s.hold("ASSIGN")
+        self.s.ms(650)
+        self.s.let_go("ASSIGN")
+        self.s.press("ASSIGN")
+        self.s.pot("FIL_ENV_AMT", 0.12)
+        self.assertIn((pro800.SOURCE_NAMES.index("velocity"), pro800.DEST_NAMES.index("cutoff"), 20), self.s.routes(),
+                      "FIL ENV AMT is not the source selector")
+        self.s.pot("PMOD_FIL_ENV", 0.12)  # source-order index 3: LFO 2 unipolar
+        self.s.pot("PMOD_OSC_B", 0.92)   # destination-order index 45: Morph
+        self.s.pot("NOISE", 0.0)
+        self.assertEqual(self.s.routes(), self.original_routes)
+        self.assertShows(" -99")
+        self.s.pot("NOISE", 0.75)
+        route = (pro800.SOURCE_NAMES.index("lfo2-uni"), pro800.DEST_NAMES.index("morph"), 49)
+        self.assertShows("  49")
+        self.s.pot("NOISE", 1.0)
+        self.assertShows("  99")
+        self.assertEqual(self.s.params()["noise"], noise, "the NOISE knob is reserved while editing")
+        self.s.press("ASSIGN")
+        self.assertEqual(self.s.routes(), [(route[0], route[1], 99), *self.original_routes[1:]])
+        self.assertShows("nod1", "the edited route remains selected")
+        self.s.hold("ASSIGN")
+        self.s.ms(650)
+        self.s.let_go("ASSIGN")
+        self.assertShows("P  1")
+
+    def test_preset_cancels_route_edits_without_changing_the_existing_route(self):
+        self.s.hold("ASSIGN")
+        self.s.ms(650)
+        self.s.let_go("ASSIGN")
+        self.s.press("ASSIGN")
+        self.s.pot("PMOD_FIL_ENV", 0.12)
+        self.s.pot("NOISE", 0.5)
+        self.s.pot("PMOD_OSC_B", 0.92)
+        self.assertEqual(self.s.routes(), self.original_routes)
+        self.s.press("PRESET")
+        self.assertShows("P  1")
+        self.assertEqual(self.s.routes(), self.original_routes)
+
+    def test_edit_preserves_fractional_depth_until_changed(self):
+        t = 535 + 990
+        self.s.request(0x66, 0, 4, 3, t >> 7, t & 0x7F)
+        self.s.hold("ASSIGN")
+        self.s.ms(650)
+        self.s.let_go("ASSIGN")
+        self.s.press("ASSIGN")
+        self.assertShows(" 53.5")
+        self.s.pot("PMOD_FIL_ENV", 0.12)
+        self.s.press("ASSIGN")
+        self.s.ms(2000)
+        self.assertIn((pro800.SOURCE_NAMES.index("lfo2-uni"), 3, 54), self.s.routes())
 
 
 class StepRecording(PanelTest):
@@ -12648,7 +12709,7 @@ class RouteHold(PanelTest):
         self.s.turn(1)
         self.assertShows("nod1", "round to itself")
         self.s.press("ASSIGN")
-        self.assertShows("VCA", "and it edits the one left")
+        self.assertShows("   5", "and it edits the one left")
         self.s.press("ASSIGN")
 
     def test_browsing_when_the_last_one_goes(self):

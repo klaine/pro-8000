@@ -44,7 +44,7 @@ The stock sequencer and arpeggiator are gone; their buttons do other jobs now.
 | VALUE knob | Changes the setting on the display: patch number, menu value, mod depth, the shape just after pressing LFO Shape, the tempo just after a tap on Sync Clock, or a knob's value while it shows (a tenth at a time, see Fine adjustment). |
 | Seq 1 / Seq 2 | Choose the layer the knobs edit (LED); hold one while turning FREQ A or B to change that oscillator's tuning mode. |
 | Arp Up-Dn | Choose LFO 1 or LFO 2 for the LFO knobs, the shape button and the LFO routing buttons (LED lit = LFO 2). |
-| Arp Assign | MOD ASSIGN: the mod matrix (LED blinks while assigning: slowly while it waits for a source, fast once it has one). |
+| Arp Assign | MOD ASSIGN; hold to browse routes, press to edit the selected route. |
 | Preset | Preset mode (a patch loaded) ↔ manual mode (the panel is live). |
 | Rec | Save (blinks, choose the slot, Rec again). Hold Rec and press Seq 1: record sequence steps from MIDI (`rSEq`, see Sequencer). |
 | Perf | Hold it (0.6 s) to load the init sound: one sawtooth, filter open, velocity on the volume and the cutoff, or your own init patch (see Settings menu → System menu). A tap only shows `HoLd`. |
@@ -851,7 +851,9 @@ Shift + FIL ENV AMT turn them (see Shift): the same routes as here.
 **Browse:** hold Arp Assign for half a second (LED steady). Turn VALUE to step through the edit layer's routes by
 number, `nod1` to `nod9`, then `no10` to `no16` (n stands in for m on the display). When VALUE rests, the route
 shown cycles through its number, source, destination and depth. A short press opens the route shown for editing;
-holding Arp Assign again leaves, back to the patch number. If the layer has no routes (the init sound has two, so
+PMOD FIL ENV selects its source, PMOD OSC B its destination, and NOISE its depth (−99 to +99). Those knobs do not
+change their usual sound parameters while editing. A short press applies the edit and returns to the list; Preset
+cancels it. Holding Arp Assign leaves, back to the patch number. If the layer has no routes (the init sound has two, so
 there a hold browses them), the hold starts MOD ASSIGN (`SrC`) as a press does.
 
 Touching a destination shows its current depth. Seq 1 / Seq 2 and Arp Up-Dn still work while assigning.

@@ -229,6 +229,8 @@ int synth_set_route_via(int layer, mod_source_t source, mod_dest_t dest, int via
 // A route becomes another at once, in its slot with its Both mark, with no hold at 0. Onto a route that's there, that one
 // takes the depth and this one goes. Returns 0 for a depth of 0 or what's no route.
 int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest, int depth);
+// The panel's browse editor also moves a route at depth 0, keeping it pending in the new slot.
+int synth_reassign_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest, int depth);
 void synth_route_poll(uint32_t now);
 const route_t *synth_routes(int layer); // ROUTES entries; source SRC_NONE = unused
 // Bit r: route r of this layer plays on the other layer's voices too, in the two-layer modes (0.9.3)

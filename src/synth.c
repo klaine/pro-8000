@@ -786,9 +786,10 @@ static int via_allowed(unsigned via, unsigned dest)
     return !((s == SRC_MACRO1 || s == SRC_MACRO2) && (dest == DEST_MACRO1 || dest == DEST_MACRO2));
 }
 
-int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest, int depth)
+static int move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest,
+                      int depth, int allow_zero)
 {
-    if (to_source == SRC_NONE || to_source >= SRC_COUNT || to_dest >= DEST_COUNT || !depth)
+    if (to_source == SRC_NONE || to_source >= SRC_COUNT || to_dest >= DEST_COUNT || (!depth && !allow_zero))
         return 0;
     depth = depth < -99 ? -99 : depth > 99 ? 99 : depth;
     int from = -1, to = -1;
@@ -800,6 +801,8 @@ int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source
             to = r;
     }
     if (from < 0 || to == from || to >= 0) { // nothing to move, or it lands on a route that's there: that one's depth
+        if (from < 0 && !depth)
+            return 0;
         if (!synth_set_route(layer, to_source, to_dest, depth))
             return 0;
         if (from >= 0 && to != from) {
@@ -811,6 +814,15 @@ int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source
         }
         return 1;
     }
+    if (!depth) {
+        routes[layer][from] = (route_t){(uint8_t)to_source, (uint8_t)to_dest, 0};
+        route_fine[layer][from] = 0;
+        route_waiting[layer] &= (uint16_t)~(1u << from);
+        route_zero_at[layer][from] = 0;
+        if (!via_allowed(route_via[layer][from], to_dest))
+            route_via[layer][from] = 0;
+        return 1;
+    }
     if (routes[layer][from].depth != depth) // the same whole depth is the same route moved: its tenths stay
         route_fine[layer][from] = 0;
     routes[layer][from] = (route_t){(uint8_t)to_source, (uint8_t)to_dest, (int8_t)depth};
@@ -818,6 +830,17 @@ int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source
     if (!via_allowed(route_via[layer][from], to_dest))
         route_via[layer][from] = 0;
     return 1;
+}
+
+int synth_move_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest, int depth)
+{
+    return move_route(layer, source, dest, to_source, to_dest, depth, 0);
+}
+
+int synth_reassign_route(int layer, mod_source_t source, mod_dest_t dest, mod_source_t to_source, mod_dest_t to_dest,
+                         int depth)
+{
+    return move_route(layer, source, dest, to_source, to_dest, depth, 1);
 }
 
 int synth_route_via(int layer, int slot) { return route_via[layer][slot]; }
